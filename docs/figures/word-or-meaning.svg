@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 316" width="680" height="316" role="img" aria-labelledby="t d">
+  <title id="t">Searching by word and by meaning</title>
+  <desc id="d">For a note that says: Offer mint tea after dinner. The query mint teas shares its words, so all three modes find it. The query herbal drinks in the evening shares no word with it, so only the semantic mode finds it.</desc>
+  <style>
+    :root { color-scheme: light dark; --plate: #edf3f0; --ink: #1b2925; --muted: #51635c; --card: #fff; --line: #b9cbc3; --rule: #c4485a; --mint: #17795a; --mint-fill: #d2ebdf; --amber: #8f5600; --amber-fill: #f9e8c8; --blue: #245f98; --blue-fill: #dbe8f5; }
+    @media (prefers-color-scheme: dark) { :root { --plate: #15201c; --ink: #e5efeb; --muted: #a3b7af; --card: #22302b; --line: #465c53; --rule: #e58592; --mint: #63cfa5; --mint-fill: #1e4536; --amber: #f2ba63; --amber-fill: #45351a; --blue: #8dbdec; --blue-fill: #20384f; } }
+    text { fill: var(--ink); font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+    .b { font-weight: 600; } .s { font-size: 14px; fill: var(--muted); } .h { font-size: 17px; font-weight: 600; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 14px; }
+    .mint { fill: var(--mint); } .amber { fill: var(--amber); } .blue { fill: var(--blue); } .red { fill: var(--rule); }
+    .mid { text-anchor: middle; } .end { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); } .plate { fill: var(--plate); }
+    .fm { fill: var(--mint-fill); } .fa { fill: var(--amber-fill); } .fb { fill: var(--blue-fill); }
+    .rule { stroke: var(--rule); stroke-width: 1.5; } .faint { stroke: var(--line); }
+    .go { fill: none; stroke: var(--ink); stroke-width: 2; } .dash { stroke-dasharray: 5 5; }
+    .none { fill: none; }
+  </style>
+  <rect x="0" y="0" width="680" height="316" rx="12" class="plate"/>
+  <rect x="24" y="24" width="632" height="66" rx="5" class="card"/>
+  <text x="36" y="45" class="b">Mint tea</text>
+  <path d="M24 55H656" class="rule"/>
+  <text x="644" y="45" class="end m s">a saved note</text>
+  <text x="36" y="77">Offer mint tea after dinner.</text>
+  <rect x="24" y="114" width="304" height="178" rx="8" class="card"/>
+  <text x="40" y="142" class="b">“mint teas”</text>
+  <text x="40" y="165" class="s">Shares the words mint and tea</text>
+  <path d="M40 180H312" class="faint"/>
+  <text x="40" y="206" class="m">local</text>
+  <rect x="208" y="188" width="104" height="26" rx="13" class="fm"/>
+  <text x="260" y="206" class="mid b mint">found</text>
+  <text x="40" y="238" class="m">keyword</text>
+  <rect x="208" y="220" width="104" height="26" rx="13" class="fm"/>
+  <text x="260" y="238" class="mid b mint">found</text>
+  <text x="40" y="270" class="m">semantic</text>
+  <rect x="208" y="252" width="104" height="26" rx="13" class="fm"/>
+  <text x="260" y="270" class="mid b mint">found</text>
+  <rect x="352" y="114" width="304" height="178" rx="8" class="card"/>
+  <text x="368" y="142" class="b">“herbal drinks in the evening”</text>
+  <text x="368" y="165" class="s">Shares no word, only the meaning</text>
+  <path d="M368 180H640" class="faint"/>
+  <text x="368" y="206" class="m">local</text>
+  <rect x="536" y="188" width="104" height="26" rx="13" class="none faint"/>
+  <text x="588" y="206" class="mid s">not found</text>
+  <text x="368" y="238" class="m">keyword</text>
+  <rect x="536" y="220" width="104" height="26" rx="13" class="none faint"/>
+  <text x="588" y="238" class="mid s">not found</text>
+  <text x="368" y="270" class="m">semantic</text>
+  <rect x="536" y="252" width="104" height="26" rx="13" class="fm"/>
+  <text x="588" y="270" class="mid b mint">found</text>
+</svg>

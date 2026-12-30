@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 404" width="680" height="404" role="img" aria-labelledby="t d">
+  <title id="t">What an index run sends</title>
+  <desc id="d">A note with no change is not sent. A note with a new status and the same text reuses its stored embedding, so only TurboPuffer is updated. A note whose text changed is embedded again. A Git file with one edited line is embedded again as a whole.</desc>
+  <style>
+    :root { color-scheme: light dark; --plate: #edf3f0; --ink: #1b2925; --muted: #51635c; --card: #fff; --line: #b9cbc3; --rule: #c4485a; --mint: #17795a; --mint-fill: #d2ebdf; --amber: #8f5600; --amber-fill: #f9e8c8; --blue: #245f98; --blue-fill: #dbe8f5; }
+    @media (prefers-color-scheme: dark) { :root { --plate: #15201c; --ink: #e5efeb; --muted: #a3b7af; --card: #22302b; --line: #465c53; --rule: #e58592; --mint: #63cfa5; --mint-fill: #1e4536; --amber: #f2ba63; --amber-fill: #45351a; --blue: #8dbdec; --blue-fill: #20384f; } }
+    text { fill: var(--ink); font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+    .b { font-weight: 600; } .s { font-size: 14px; fill: var(--muted); } .h { font-size: 17px; font-weight: 600; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 14px; }
+    .mint { fill: var(--mint); } .amber { fill: var(--amber); } .blue { fill: var(--blue); } .red { fill: var(--rule); }
+    .mid { text-anchor: middle; } .end { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); } .plate { fill: var(--plate); }
+    .fm { fill: var(--mint-fill); } .fa { fill: var(--amber-fill); } .fb { fill: var(--blue-fill); }
+    .rule { stroke: var(--rule); stroke-width: 1.5; } .faint { stroke: var(--line); }
+    .go { fill: none; stroke: var(--ink); stroke-width: 2; } .dash { stroke-dasharray: 5 5; }
+    .none { fill: none; }
+  </style>
+  <rect x="0" y="0" width="680" height="404" rx="12" class="plate"/>
+  <rect x="306" y="16" width="164" height="372" rx="8" class="fa"/>
+  <rect x="492" y="16" width="164" height="372" rx="8" class="fa"/>
+  <text x="24" y="40" class="b">Since the last run</text>
+  <text x="388" y="40" class="b mid amber">Gemini</text>
+  <text x="388" y="58" class="s mid">paid per token</text>
+  <text x="574" y="40" class="b mid amber">TurboPuffer</text>
+  <text x="574" y="58" class="s mid">holds the index</text>
+  <rect x="24" y="76" width="236" height="60" rx="5" class="card"/>
+  <text x="36" y="101" class="b">Fig cake</text>
+  <text x="36" y="122" class="s">No change</text>
+  <path d="M260 106H286" class="go"/>
+  <path d="M286 97V115" class="go"/>
+  <text x="388" y="111" class="s mid">nothing sent</text>
+  <text x="574" y="111" class="s mid">already there</text>
+  <rect x="24" y="154" width="236" height="60" rx="5" class="card"/>
+  <text x="36" y="179" class="b">Opening hours</text>
+  <text x="36" y="200" class="s">New status, same text</text>
+  <path d="M260 184H506" class="go dash"/>
+  <path d="M497 178L506 184L497 190" class="go"/>
+  <rect x="315" y="165" width="146" height="38" rx="19" class="card"/>
+  <text x="388" y="189" class="mid s">embedding kept</text>
+  <text x="582" y="189" class="mid">note updated</text>
+  <rect x="24" y="232" width="236" height="60" rx="5" class="card"/>
+  <text x="36" y="257" class="b">Mint tea</text>
+  <text x="36" y="278" class="s">Text edited</text>
+  <path d="M260 262H506" class="go"/>
+  <path d="M497 256L506 262L497 268" class="go"/>
+  <rect x="315" y="243" width="146" height="38" rx="19" class="card"/>
+  <text x="388" y="267" class="mid b amber">embeds text</text>
+  <text x="582" y="267" class="mid">note updated</text>
+  <rect x="24" y="310" width="236" height="60" rx="5" class="card"/>
+  <text x="36" y="335" class="m">decisions/water.md</text>
+  <text x="36" y="356" class="s">Git file, one line edited</text>
+  <path d="M260 340H506" class="go"/>
+  <path d="M497 334L506 340L497 346" class="go"/>
+  <rect x="315" y="321" width="146" height="38" rx="19" class="card"/>
+  <text x="388" y="345" class="mid b amber">embeds all of it</text>
+  <text x="582" y="345" class="mid">file replaced</text>
+</svg>

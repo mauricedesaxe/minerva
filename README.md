@@ -1,12 +1,15 @@
 # Lazar Library
 
-Keep notes and other records in one SQLite file, with every version of each, and find them by word or by meaning.
+Lazar Library is a command-line tool and Python package that keeps your notes and records in one SQLite file, saves every version of each, and searches them together with the decisions and specs in your Git repositories.
 
-- **One file.** Records live in SQLite. Each edit keeps the version before it, and a retried write changes nothing.
-- **Search by meaning and by word.** Gemini turns text into embeddings, TurboPuffer holds the index, and only changed text is paid for again.
-- **Free to try.** Word search also runs inside SQLite on your computer, with no account.
-- **Points to Git.** Decisions and specs stay in their repositories. A search returns the file, the section and the commit.
-- **Says what it could not search.** An edited record is still found, and one that waits for the index is named.
+You can search by word for free, with no account. With a Gemini and a TurboPuffer account, you can also search by meaning. People use it from a shell. Scripts and AI agents can too, because records go in as JSON and answers come out as JSON.
+
+<img src="docs/figures/overview.svg" width="760" alt="You, a script or an AI agent save notes into library.sqlite3 on your computer. Decisions and specs stay in your Git repositories. A search by word reads both there. Search by meaning is optional: index sends what changed to Gemini, which turns text into numbers, and TurboPuffer finds the closest. A note comes back whole. A Git file comes back as a path, a section and a commit.">
+
+- **One file.** Your records live in SQLite, on your computer. Each edit keeps the version before it.
+- **Git files stay in Git.** You [name the folders to search](#add-your-own-kinds-and-collections), and the library never copies them into its file.
+- **Safe to retry.** Sending the same save twice changes nothing, and an edit can refuse to overwrite a version you have not seen.
+- **Honest answers.** A search says which results the index has not caught up with, and names what it could not match.
 - **Yours to extend.** Add your own note kinds, collections and tables.
 
 ## What you need
@@ -56,6 +59,47 @@ lazar-library search "herbal drinks in the evening"
 ```
 
 Give each store a namespace of its own. Rows are numbered from 1 in every store, so two stores in one namespace overwrite each other.
+
+## How it works
+
+### Saving a note
+
+Each save carries a request key that you choose. If you never saw the reply, send the same save again: the library recognizes the key and changes nothing. An edit can also name the version it replaces, so a second person or agent cannot overwrite a change they have not read.
+
+<img src="docs/figures/versions.svg" width="760" alt="Four saves of one note. The first makes version 1. The same request key again changes nothing. An edit that expects version 1 makes version 2 and keeps version 1. A later edit that still expects version 1 is refused with version_conflict, and version 2 stays.">
+
+Read an earlier version with `lazar-library get note idea:mint-tea --version 1`.
+
+### Searching by word or by meaning
+
+A search by word finds a note that shares words with your question. A search by meaning also finds one that shares none. You pick with `--mode`: `local` and `keyword` match words, and `semantic` also matches meaning. [Three ways to search](#three-ways-to-search) compares them.
+
+<img src="docs/figures/word-or-meaning.svg" width="760" alt="One note says: Offer mint tea after dinner. The question mint teas shares its words, so the local, keyword and semantic modes all find it. The question herbal drinks in the evening shares no word with it, so only the semantic mode finds it.">
+
+### Indexing for search by meaning
+
+An embedding is a list of numbers that stands for what a text means. Gemini makes one for each text, and TurboPuffer finds the ones closest to your question. Gemini charges for the text it reads, so `index` sends only what is new or changed.
+
+<img src="docs/figures/index.svg" width="760" alt="Four items since the last index run. A note with no change is not sent anywhere. A note with a new status and the same text keeps its embedding, and only TurboPuffer is updated. A note with edited text is embedded again. A Git file with one edited line is embedded again as a whole and replaced in the index.">
+
+Embeddings of records are kept in your SQLite file. Those of Git files are kept only in the index. Long texts are split at their headings, so a result can name the section that matched.
+
+### Answering a search
+
+The index only suggests. The library merges its suggestions with whatever has not been indexed yet, then checks each result against your file and your repositories. So an edited note comes back as it is now, never as it was when it was indexed.
+
+<img src="docs/figures/answer.svg" width="760" alt="A keyword search for mint tea. Two ranked lists are merged: what the index matched by word, and what is not indexed yet, matched by word on your computer. The semantic mode adds a third list, by meaning. Each result is then checked in the store and in Git. Mint tea comes back as version 3 and is marked stale, Mint syrup is marked pending, and a section of decisions/water.md is current. A waiting note whose words did not match is named.">
+
+Each result carries an `index_state`:
+
+| `index_state` | What it tells you |
+| --- | --- |
+| `current` | The index holds this version. |
+| `stale` | The index holds an older version. You get the newest one. |
+| `pending` | It is not indexed yet. Its words matched. |
+| `unverified` | The Git repository could not be read, so the file may have changed. |
+
+A `local` search uses no index, so everything it finds is `current`.
 
 ## Commands
 
