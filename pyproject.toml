@@ -1,7 +1,7 @@
 [project]
 name = "lazar-library"
-version = "0.1.0"
-description = "Versioned notes and records in one SQLite file, found by meaning with Gemini embeddings and TurboPuffer."
+version = "0.2.0"
+description = "Versioned notes and records in one SQLite file, found by word with SQLite, or by meaning with Gemini embeddings and TurboPuffer."
 readme = "README.md"
 license = "LicenseRef-MITNC-1.0"
 license-files = ["LICENSE"]

@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal
-from typing import ClassVar, Literal, Protocol, override
+from typing import ClassVar, Protocol, override
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from returns.result import Failure, Result, Success
@@ -22,10 +22,11 @@ from lazar_library.environment import Settings, read_settings, usable_key
 from lazar_library.filters import SearchFilters
 from lazar_library.gemini import GeminiClient
 from lazar_library.library import Library
+from lazar_library.local_search import search_local
 from lazar_library.namespace import NamespaceService
 from lazar_library.runs import embed_query, index_all, index_lock
 from lazar_library.saving import put_record
-from lazar_library.search import Answer, GitHit, RecordHit, Waiting, search
+from lazar_library.search import Answer, GitHit, RecordHit, SearchMode, Waiting, search
 from lazar_library.store_records import RecordInput, RecordRef, get, list_records, resolve
 from lazar_library.vectors import SearchIndex
 
@@ -127,18 +128,20 @@ class Search(SearchFilters, Verb):
     model_config: ClassVar[ConfigDict] = ConfigDict(strict=False)
 
     query: str = Field(min_length=1, max_length=1000)
-    mode: Literal["semantic", "keyword"] = "semantic"
+    mode: SearchMode = SearchMode.SEMANTIC
     top_k: int = Field(default=10, ge=1, le=50)
     max_usd: Decimal = Field(default=Decimal("0.01"), gt=0)
 
     @override
     def run(self, host: Host) -> Result[object, str]:
-        connected = _target(host, embeds=self.mode == "semantic")
+        if self.mode is SearchMode.LOCAL:
+            return self._run_local(host)
+        connected = _target(host, embeds=self.mode is SearchMode.SEMANTIC)
         if isinstance(connected, Failure):
             return connected
         target = connected.unwrap()
         vector: list[float] | None = None
-        if self.mode == "semantic":
+        if self.mode is SearchMode.SEMANTIC:
             embedded = embed_query(target, self.query, max_usd=self.max_usd)
             if isinstance(embedded, Failure):
                 return Failure(str(embedded.failure()))
@@ -156,6 +159,17 @@ class Search(SearchFilters, Verb):
             if isinstance(found, Failure):
                 return Failure(str(found.failure()))
             return Success(_render(session, found.unwrap()))
+
+    def _run_local(self, host: Host) -> Result[object, str]:
+        with host.library.session(host.settings.data_dir) as session:
+            found = search_local(
+                session,
+                catalog=host.library.catalog,
+                text=self.query,
+                top_k=self.top_k,
+                filters=self,
+            )
+            return found.map(lambda answer: _render(session, answer)).alt(str)
 
 
 class Index(Verb):
@@ -256,7 +270,9 @@ def _target(host: Host, *, embeds: bool) -> Result[SearchIndex, str]:
     needed = {"LAZAR_LIBRARY_NAMESPACE": name, "TURBOPUFFER_REGION": region, **keys}
     missing = [variable for variable, value in needed.items() if value is None]
     if missing or not (name and region):
-        return Failure(f"index_unconfigured: set {', '.join(missing)}")
+        return Failure(
+            f"index_unconfigured: set {', '.join(missing)}. `search --mode local` needs none of them"
+        )
     checked = {variable: usable_key(variable, value or "") for variable, value in keys.items()}
     refused = [key.failure() for key in checked.values() if isinstance(key, Failure)]
     if refused:
@@ -270,6 +286,7 @@ def _target(host: Host, *, embeds: bool) -> Result[SearchIndex, str]:
 
 def _render(session: Session, answer: Answer) -> dict[str, object]:
     return {
+        "mode": str(answer.mode),
         "hits": [_hit(session, hit) for hit in answer.hits],
         "searched": {
             "library": _waiting(answer.records),
@@ -320,7 +337,8 @@ def _parser() -> argparse.ArgumentParser:
     """Names the flags only. A flag that was not given stays out, so each verb's model holds the
     defaults and the checks."""
     parser = argparse.ArgumentParser(
-        prog="lazar-library", description="Keep versioned records and search them by meaning."
+        prog="lazar-library",
+        description="Keep versioned records and search them by word or by meaning.",
     )
     verbs = parser.add_subparsers(dest="command", required=True)
 
@@ -348,7 +366,9 @@ def _parser() -> argparse.ArgumentParser:
 
     find = verb("search", "find records and Git files")
     _ = find.add_argument("query")
-    _ = find.add_argument("--mode", help="semantic (the default, paid) or keyword")
+    _ = find.add_argument(
+        "--mode", help="semantic (the default, paid), keyword, or local, which needs no account"
+    )
     _ = find.add_argument("--top-k")
     _ = find.add_argument("--max-usd", help="refuse a query that would cost more")
     for name in ("collection", "project", "kind", "status", "tag", "author"):

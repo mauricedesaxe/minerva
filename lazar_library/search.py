@@ -5,13 +5,14 @@ was indexed comes back as it is now, marked `stale`. One the index has never hel
 words. What matches neither way is counted and named, so nothing goes missing unsaid.
 """
 
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Collection as Group
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 from returns.result import Failure, Result, Success
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 from turbopuffer import NotFoundError, TurbopufferError
 from turbopuffer.types.namespace_multi_query_params import Query
@@ -41,6 +42,17 @@ from lazar_library.store_records_models import Record, RecordTag
 _RECORD_ID = "record:"
 _CANDIDATES_PER_HIT = 4
 """Rows asked for per hit wanted: chunks of one item collapse, and some no longer qualify."""
+
+
+class SearchMode(StrEnum):
+    """Which search ran."""
+
+    SEMANTIC = "semantic"
+    """By meaning and by word, in the index."""
+    KEYWORD = "keyword"
+    """By word, in the index."""
+    LOCAL = "local"
+    """By word, on this computer, with `local_search`."""
 
 
 class SearchProblem(StrEnum):
@@ -115,19 +127,20 @@ class GitSearched:
 
 @dataclass(frozen=True)
 class Answer:
+    mode: SearchMode
     hits: tuple[RecordHit | GitHit, ...]
     records: Waiting
     git: dict[str, GitSearched]
 
 
-type _Key = int | GitFileKey
+type HitKey = int | GitFileKey
 
 
 @dataclass
 class _Found:
     """The index's rows, by what they belong to, in each leg's order."""
 
-    legs: list[list[_Key]] = field(default_factory=list["list[_Key]"])
+    legs: list[list[HitKey]] = field(default_factory=list["list[HitKey]"])
     chunks: dict[int, int] = field(default_factory=dict[int, int])
     """The best chunk of each record the vector leg found."""
     git: dict[GitFileKey, list[GitRow]] = field(default_factory=dict["GitFileKey", list[GitRow]])
@@ -149,7 +162,7 @@ def search(
     such a query is ranked by meaning alone.
     """
     wanted = scope(SearchFilters() if filters is None else filters, catalog.kinds)
-    refused = _refusal(session, catalog, filters=wanted.filters)
+    refused = refusal(session, catalog, filters=wanted.filters)
     if refused is not None:
         return Failure(refused)
     words = without_filler(text)
@@ -172,11 +185,12 @@ def search(
             words=words,
             wanted=wanted,
             top_k=top_k,
+            mode=SearchMode.KEYWORD if vector is None else SearchMode.SEMANTIC,
         )
     )
 
 
-def _refusal(session: Session, catalog: Catalog, *, filters: SearchFilters) -> SearchFailure | None:
+def refusal(session: Session, catalog: Catalog, *, filters: SearchFilters) -> SearchFailure | None:
     collection, project = filters.collection, filters.project
     if collection not in (None, GIT_COLLECTION, *catalog.searchable):
         return SearchFailure(
@@ -246,7 +260,7 @@ def _query(rank: object, *, width: int, wanted: Scope) -> Query:
 
 
 def _collect(found: _Found, rows: Sequence[Row], *, by_vector: bool) -> None:
-    leg: list[_Key] = []
+    leg: list[HitKey] = []
     for row in rows:
         if str(row.id).startswith(GIT_ID):
             parsed = git_row(row)
@@ -275,25 +289,22 @@ def _answer(
     words: str,
     wanted: Scope,
     top_k: int,
+    mode: SearchMode,
 ) -> Answer:
-    waiting = _accepted(
-        session, session.scalars(pending_records(catalog.searchable)), wanted=wanted
-    )
+    waiting = accepted(session, pending_records(catalog.searchable), wanted=wanted)
     by_text = {
         row.id: shared
         for row in waiting.values()
         if (shared := shared_words(words, f"{row.title}\n{row.text}"))
     }
     files = by_words(view, words)
-    local: list[tuple[_Key, int]] = [*by_text.items(), *files]
+    local: list[tuple[HitKey, int]] = [*by_text.items(), *files]
     legs = [*found.legs, [key for key, _ in sorted(local, key=lambda item: item[1], reverse=True)]]
     scores = fuse(legs)
     ranked = {key for key in scores if isinstance(key, int)}
-    records = _accepted(
+    records = accepted(
         session,
-        session.scalars(
-            select(Record).where(Record.id.in_(ranked), Record.collection.in_(catalog.searchable))
-        ),
+        select(Record).where(Record.id.in_(ranked), Record.collection.in_(catalog.searchable)),
         wanted=wanted,
     )
     hits: list[RecordHit | GitHit] = [
@@ -302,6 +313,7 @@ def _answer(
     ]
     hits.sort(key=lambda hit: hit.score, reverse=True)
     return Answer(
+        mode=mode,
         hits=tuple(hits[:top_k]),
         records=Waiting(
             len(waiting),
@@ -320,16 +332,20 @@ def _answer(
     )
 
 
-def _paths(scores: Mapping[_Key, float], repo: str) -> set[str]:
+def _paths(scores: Mapping[HitKey, float], repo: str) -> set[str]:
     return {key.path for key in scores if isinstance(key, GitFileKey) and key.repo == repo}
 
 
-def _accepted(session: Session, rows: Iterable[Record], *, wanted: Scope) -> dict[int, Record]:
-    """The live ones that pass the filters as they are now, whatever the index still says."""
-    live = {row.id: row for row in rows if row.deleted_at is None}
-    tags: dict[int, set[str]] = {record_id: set() for record_id in live}
+def accepted(session: Session, asked: Select[tuple[Record]], *, wanted: Scope) -> dict[int, Record]:
+    """The live ones that pass the filters as they are now, whatever the index still says.
+
+    Their tags are read by subquery, because SQLite limits how many ids one statement may name."""
+    live = {row.id: row for row in session.scalars(asked) if row.deleted_at is None}
+    tags: defaultdict[int, set[str]] = defaultdict(set)
     for record_id, tag in session.execute(
-        select(RecordTag.record_id, RecordTag.tag).where(RecordTag.record_id.in_(live))
+        select(RecordTag.record_id, RecordTag.tag).where(
+            RecordTag.record_id.in_(asked.with_only_columns(Record.id))
+        )
     ).tuples():
         tags[record_id].add(tag)
     return {
@@ -346,22 +362,29 @@ def _accepted(session: Session, rows: Iterable[Record], *, wanted: Scope) -> dic
     }
 
 
+def without_repeats(
+    catalog: Catalog, records: Mapping[int, Record], *, scores: Mapping[HitKey, float]
+) -> Iterable[int]:
+    """The best-scored id of each group of records that repeat one another."""
+    repeats = catalog.repeats(list(records.values()))
+    best: dict[int, int] = {}
+    for number in sorted(records, key=lambda number: scores[number], reverse=True):
+        _ = best.setdefault(repeats.get(number, number), number)
+    return best.values()
+
+
 def _record_hits(
     session: Session,
     catalog: Catalog,
     *,
     records: Mapping[int, Record],
-    scores: Mapping[_Key, float],
+    scores: Mapping[HitKey, float],
     chunks: Mapping[int, int],
 ) -> Iterator[RecordHit]:
     names = sections(
         session, [(DocId(f"{_RECORD_ID}{number}"), chunk) for number, chunk in chunks.items()]
     )
-    repeats = catalog.repeats(list(records.values()))
-    best: dict[int, int] = {}
-    for number in sorted(records, key=lambda number: scores[number], reverse=True):
-        _ = best.setdefault(repeats.get(number, number), number)
-    for number in best.values():
+    for number in without_repeats(catalog, records, scores=scores):
         row = records[number]
         state = _state(row)
         section = names.get((DocId(f"{_RECORD_ID}{number}"), chunks.get(number, -1)))
@@ -384,7 +407,7 @@ def _git_hits(
     view: GitView,
     rows: Mapping[GitFileKey, Sequence[GitRow]],
     *,
-    scores: Mapping[_Key, float],
+    scores: Mapping[HitKey, float],
     words: str,
 ) -> Iterator[GitHit]:
     for key, score in scores.items():

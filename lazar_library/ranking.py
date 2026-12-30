@@ -6,7 +6,8 @@ from collections.abc import Hashable, Iterable, Sequence
 RRF_K = 60
 """The usual reciprocal-rank-fusion constant: high enough that no single first place decides."""
 _WORD = re.compile(r"\w+")
-_TERM = re.compile(r"\w+(?:['\u2019]\w+)*")
+TERM = re.compile(r"\w+(?:['\u2019]\w+)*")
+"""A word with its inner apostrophes."""
 _FILLER = """
     a about above after again against all am an and any are aren't as at be because been before
     being below between both but by can can't cannot could couldn't did didn't do does doesn't
@@ -37,9 +38,10 @@ def fuse[K: Hashable](legs: Iterable[Sequence[K]]) -> dict[K, float]:
 
 def without_filler(query: str) -> str:
     """The query's words that can say what it is about, or "" when it holds none."""
-    terms = _TERM.findall(query)
     return " ".join(
-        term for term in terms if term.casefold().replace("\u2019", "'") not in FILLER_WORDS
+        term
+        for term in TERM.findall(query)
+        if term.casefold().replace("\u2019", "'") not in FILLER_WORDS
     )
 
 
