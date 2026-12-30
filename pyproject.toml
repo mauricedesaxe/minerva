@@ -1,0 +1,66 @@
+[project]
+name = "lazar-library"
+version = "0.1.0"
+description = "Versioned notes and records in one SQLite file, found by meaning with Gemini embeddings and TurboPuffer."
+readme = "README.md"
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.13"
+# Every version is pinned exactly, so the lockfile decides nothing on its own.
+dependencies = [
+    "alembic==1.20.0",
+    "pydantic==2.13.4",
+    "requests==2.32.3",
+    "returns==0.26.0",
+    "sqlalchemy==2.0.54",
+    "turbopuffer==2.11.0",
+]
+
+[project.scripts]
+lazar-library = "lazar_library.cli:main"
+
+[dependency-groups]
+dev = [
+    "basedpyright==1.39.10",
+    "httpx==0.28.1",
+    "pytest==9.0.3",
+    "ruff==0.16.10",
+    "types-requests==2.33.0.20260906",
+    "vulture==2.16",
+    "xenon==0.9.3",
+]
+
+[build-system]
+requires = ["uv_build==0.12.19"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.10"
+# A release younger than this may still be pulled as malicious.
+exclude-newer = "7 days"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM102", "SIM300", "RET504", "S110", "S113", "S603", "RUF005", "RUF007", "RUF100"]
+ignore = ["E501", "UP040"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.basedpyright]
+failOnWarnings = false
+include = ["lazar_library", "tests"]
+pythonVersion = "3.12"
+
+[tool.vulture]
+paths = ["lazar_library"]
+min_confidence = 80
+# Protocols repeat their services' keyword-only signatures.
+ignore_names = ["delete_by_filter", "deletes", "dialect", "distance_metric", "extra_body", "queries", "region", "timeout"]
