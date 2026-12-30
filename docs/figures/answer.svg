@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 564" width="680" height="564" role="img" aria-labelledby="t d">
+  <title id="t">How a search puts its answer together</title>
+  <desc id="d">A keyword search for mint tea merges two ranked lists: rows the index matched by word, and records not indexed yet, matched by word on your computer. The semantic mode adds a third list, by meaning. Each result is then checked in the store and in Git. Mint tea comes back as version 3 marked stale, Mint syrup is marked pending, and the Git file is current. One waiting note that did not match is named.</desc>
+  <style>
+    :root { color-scheme: light dark; --plate: #edf3f0; --ink: #1b2925; --muted: #51635c; --card: #fff; --line: #b9cbc3; --rule: #c4485a; --mint: #17795a; --mint-fill: #d2ebdf; --amber: #8f5600; --amber-fill: #f9e8c8; --blue: #245f98; --blue-fill: #dbe8f5; }
+    @media (prefers-color-scheme: dark) { :root { --plate: #15201c; --ink: #e5efeb; --muted: #a3b7af; --card: #22302b; --line: #465c53; --rule: #e58592; --mint: #63cfa5; --mint-fill: #1e4536; --amber: #f2ba63; --amber-fill: #45351a; --blue: #8dbdec; --blue-fill: #20384f; } }
+    text { fill: var(--ink); font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+    .b { font-weight: 600; } .s { font-size: 14px; fill: var(--muted); } .h { font-size: 17px; font-weight: 600; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 14px; }
+    .mint { fill: var(--mint); } .amber { fill: var(--amber); } .blue { fill: var(--blue); } .red { fill: var(--rule); }
+    .mid { text-anchor: middle; } .end { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); } .plate { fill: var(--plate); }
+    .fm { fill: var(--mint-fill); } .fa { fill: var(--amber-fill); } .fb { fill: var(--blue-fill); }
+    .rule { stroke: var(--rule); stroke-width: 1.5; } .faint { stroke: var(--line); }
+    .go { fill: none; stroke: var(--ink); stroke-width: 2; } .dash { stroke-dasharray: 5 5; }
+    .none { fill: none; }
+  </style>
+  <rect x="0" y="0" width="680" height="564" rx="12" class="plate"/>
+  <text x="24" y="38" class="m b">search "mint tea" --mode keyword</text>
+  <rect x="24" y="56" width="197" height="138" rx="8" class="fa"/>
+  <text x="36" y="80" class="b">Index, by word</text>
+  <text x="36" y="99" class="s">TurboPuffer</text>
+  <rect x="34" y="110" width="177" height="32" rx="4" class="card"/>
+  <text x="44" y="131">1  Mint tea</text>
+  <text x="201" y="131" class="end m s">v2</text>
+  <rect x="34" y="148" width="177" height="32" rx="4" class="card"/>
+  <text x="44" y="169">2  water.md</text>
+  <text x="201" y="169" class="end m s">Git</text>
+  <rect x="231" y="56" width="218" height="138" rx="8" class="fm"/>
+  <text x="243" y="80" class="b">Not indexed yet</text>
+  <text x="243" y="99" class="s">by word, on your computer</text>
+  <rect x="241" y="110" width="198" height="32" rx="4" class="card"/>
+  <text x="251" y="131">1  Mint tea</text>
+  <text x="429" y="131" class="end m s">v3</text>
+  <rect x="241" y="148" width="198" height="32" rx="4" class="card"/>
+  <text x="251" y="169">2  Mint syrup</text>
+  <text x="429" y="169" class="end m s">v1</text>
+  <rect x="459" y="56" width="197" height="138" rx="8" class="none faint" stroke-dasharray="5 5"/>
+  <text x="471" y="80" class="b">Index, by meaning</text>
+  <text x="471" y="106" class="s">A third list, which</text>
+  <text x="471" y="125" class="s">only the semantic</text>
+  <text x="471" y="144" class="s">mode asks for.</text>
+  <path d="M122 194V214H340" class="go"/>
+  <path d="M558 194V214H340" class="go dash"/>
+  <path d="M340 194V232" class="go"/>
+  <path d="M334 223L340 232L346 223" class="go"/>
+  <rect x="24" y="234" width="632" height="44" rx="22" class="card"/>
+  <text x="340" y="262" class="mid b">Merge by rank, then check each one in the store and in Git</text>
+  <path d="M340 278V304" class="go"/>
+  <path d="M334 295L340 304L346 295" class="go"/>
+  <rect x="24" y="306" width="632" height="240" rx="8" class="card"/>
+  <text x="40" y="332" class="b">The answer</text>
+  <path d="M24 344H656" class="rule"/>
+  <text x="40" y="372" class="b">1</text>
+  <text x="62" y="372" class="b">Mint tea, v3</text>
+  <rect x="262" y="355" width="84" height="24" rx="12" class="fa"/>
+  <text x="304.0" y="372" class="mid m amber">stale</text>
+  <text x="362" y="372" class="s">The index has v2. You get v3.</text>
+  <text x="40" y="410" class="b">2</text>
+  <text x="62" y="410" class="b">Mint syrup, v1</text>
+  <rect x="262" y="393" width="84" height="24" rx="12" class="fa"/>
+  <text x="304.0" y="410" class="mid m amber">pending</text>
+  <text x="362" y="410" class="s">Not indexed yet. Its words matched.</text>
+  <text x="40" y="448" class="b">3</text>
+  <text x="62" y="448" class="b">decisions/water.md</text>
+  <rect x="262" y="431" width="84" height="24" rx="12" class="fm"/>
+  <text x="304.0" y="448" class="mid m mint">current</text>
+  <text x="362" y="448" class="s">Its section “Mint tea”, at f1f936d.</text>
+  <path d="M40 470H640" class="faint"/>
+  <text x="40" y="496">Also waiting for the index, and its words did not match:</text>
+  <text x="40" y="522" class="m mint">note/idea:new-cups</text>
+</svg>

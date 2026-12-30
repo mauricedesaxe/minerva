@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 486" width="680" height="486" role="img" aria-labelledby="t d">
+  <title id="t">What happens to a note as it is saved</title>
+  <desc id="d">The first save makes version 1. The same request key and record again changes nothing. An edit that expects version 1 makes version 2 and keeps version 1. A later edit that still expects version 1 is refused with version_conflict.</desc>
+  <style>
+    :root { color-scheme: light dark; --plate: #edf3f0; --ink: #1b2925; --muted: #51635c; --card: #fff; --line: #b9cbc3; --rule: #c4485a; --mint: #17795a; --mint-fill: #d2ebdf; --amber: #8f5600; --amber-fill: #f9e8c8; --blue: #245f98; --blue-fill: #dbe8f5; }
+    @media (prefers-color-scheme: dark) { :root { --plate: #15201c; --ink: #e5efeb; --muted: #a3b7af; --card: #22302b; --line: #465c53; --rule: #e58592; --mint: #63cfa5; --mint-fill: #1e4536; --amber: #f2ba63; --amber-fill: #45351a; --blue: #8dbdec; --blue-fill: #20384f; } }
+    text { fill: var(--ink); font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+    .b { font-weight: 600; } .s { font-size: 14px; fill: var(--muted); } .h { font-size: 17px; font-weight: 600; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 14px; }
+    .mint { fill: var(--mint); } .amber { fill: var(--amber); } .blue { fill: var(--blue); } .red { fill: var(--rule); }
+    .mid { text-anchor: middle; } .end { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); } .plate { fill: var(--plate); }
+    .fm { fill: var(--mint-fill); } .fa { fill: var(--amber-fill); } .fb { fill: var(--blue-fill); }
+    .rule { stroke: var(--rule); stroke-width: 1.5; } .faint { stroke: var(--line); }
+    .go { fill: none; stroke: var(--ink); stroke-width: 2; } .dash { stroke-dasharray: 5 5; }
+    .none { fill: none; }
+  </style>
+  <rect x="0" y="0" width="680" height="486" rx="12" class="plate"/>
+  <text x="24" y="34" class="b">What you send</text>
+  <text x="404" y="34" class="b">What the store holds</text>
+  <path d="M24 52H656" class="faint"/>
+  <text x="24" y="84">First save</text>
+  <text x="24" y="108" class="m mint">--request-key mint-tea-1</text>
+  <path d="M330 98H384" class="go"/>
+  <path d="M375 92L384 98L375 104" class="go"/>
+  <path d="M24 152H656" class="faint"/>
+  <text x="24" y="184">The same save again, after a lost reply</text>
+  <text x="24" y="208" class="m mint">--request-key mint-tea-1</text>
+  <path d="M330 198H384" class="go"/>
+  <path d="M375 192L384 198L375 204" class="go"/>
+  <path d="M24 252H656" class="faint"/>
+  <text x="24" y="284">An edit of version 1</text>
+  <text x="24" y="308" class="m mint">--request-key mint-tea-2</text>
+  <text x="24" y="328" class="m mint">--expected-version 1</text>
+  <path d="M330 298H384" class="go"/>
+  <path d="M375 292L384 298L375 304" class="go"/>
+  <path d="M24 372H656" class="faint"/>
+  <text x="24" y="404">A second edit of version 1, too late</text>
+  <text x="24" y="428" class="m mint">--request-key mint-tea-3</text>
+  <text x="24" y="448" class="m mint">--expected-version 1</text>
+  <path d="M330 418H384" class="go dash"/>
+  <path d="M375 412L384 418L375 424" class="go"/>
+  <rect x="404" y="66" width="252" height="62" rx="5" class="card"/>
+  <text x="416" y="87" class="b">Mint tea</text>
+  <path d="M404 97H656" class="rule"/>
+  <text x="644" y="87" class="end m s">v1</text>
+  <text x="416" y="117" class="s">Offer mint tea after dinner.</text>
+  <rect x="404" y="166" width="252" height="62" rx="5" class="card"/>
+  <text x="416" y="187" class="b">Mint tea</text>
+  <path d="M404 197H656" class="rule"/>
+  <text x="644" y="187" class="end m s">v1</text>
+  <text x="416" y="217" class="mint">Nothing changes.</text>
+  <rect x="414" y="266" width="242" height="60" rx="5" class="card"/>
+  <text x="644" y="282" class="end m s">v1</text>
+  <rect x="404" y="288" width="240" height="62" rx="5" class="card"/>
+  <text x="416" y="309" class="b">Mint tea</text>
+  <path d="M404 319H644" class="rule"/>
+  <text x="632" y="309" class="end m mint">v2</text>
+  <text x="416" y="339" class="s">… after dinner, with honey.</text>
+  <rect x="404" y="390" width="252" height="72" rx="5" class="none faint" stroke-dasharray="5 5"/>
+  <text x="416" y="417" class="red b">Refused: version_conflict</text>
+  <text x="416" y="440" class="s">Version 2 stays as it is.</text>
+</svg>
