@@ -1,0 +1,53 @@
+"""What a host registers: its note kinds, collections, Git files, schema and namespace."""
+
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+
+from lazar_library.collections import Collection, note_collection
+from lazar_library.git_files import GitHome
+from lazar_library.metadata import NOTE_KINDS, NoteKinds
+from lazar_library.search import Catalog, no_repeats
+from lazar_library.store import DB_FILE, open_session
+from lazar_library.store_records_models import Record
+from lazar_library.store_schema import BASELINE, Schema
+
+
+@dataclass(frozen=True)
+class Library:
+    kinds: NoteKinds = NOTE_KINDS
+    extra: tuple[Collection, ...] = ()
+    """Collections besides notes, which every library has."""
+    git: GitHome = field(default_factory=GitHome)
+    """The Git files a search may point to."""
+    namespace: str | None = None
+    """The TurboPuffer namespace. None takes the command's setting. Row ids count from 1 in every
+    store, so two stores in one namespace would overwrite each other's rows."""
+    schema: Schema = BASELINE
+    db_file: str = DB_FILE
+    repeats: Callable[[Sequence[Record]], Mapping[int, int]] = no_repeats
+    after_write: Callable[[Path], None] | None = None
+
+    def __post_init__(self) -> None:
+        names = [item.name for item in self.collections]
+        if len(set(names)) != len(names):
+            raise ValueError("two collections share a name")
+
+    @property
+    def collections(self) -> tuple[Collection, ...]:
+        return (note_collection(self.kinds), *self.extra)
+
+    @property
+    def catalog(self) -> Catalog:
+        searchable = frozenset(item.name for item in self.collections if item.searchable)
+        return Catalog(searchable, self.git, self.kinds, self.repeats)
+
+    @contextmanager
+    def session(self, data_dir: Path) -> Generator[Session]:
+        with open_session(
+            data_dir, schema=self.schema, db_file=self.db_file, after_write=self.after_write
+        ) as store:
+            yield store.session

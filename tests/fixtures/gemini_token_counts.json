@@ -1,0 +1,31 @@
+{
+ "model": "gemini-embedding-001",
+ "recorded": "2026-10-21",
+ "samples": [
+  {
+   "name": "english_prose",
+   "text": "Debugging a system you no longer understand starts with observation, not with a fix. Write down what you saw, when, and under which conditions. Then list the explanations that would account for it, and for each one name the test that would prove it wrong. Debugging a system you no longer understand starts with observation, not with a fix. Write down what you saw, when, and under which conditions. Then list the explanations that would account for it, and for each one name the test that would prove it wrong. Debugging a system you no longer understand starts with observation, not with a fix. Write down what you saw, when, and under which conditions. Then list the explanations that would account for it, and for each one name the test that would prove it wrong. Debugging a system you no longer understand starts with observation, not with a fix. Write down what you saw, when, and under which conditions. Then list the explanations that would account for it, and for each one name the test that would prove it wrong. Debugging a system you no longer understand starts with observation, not with a fix. Write down what you saw, when, and under which conditions. Then list the explanations that would account for it, and for each one name the test that would prove it wrong. Debugging a system you no longer understand starts with observation, not with a fix. Write down what you saw, when, and under which conditions. Then list the explanations that would account for it, and for each one name the test that would prove it wrong. ",
+   "gemini_tokens": 313
+  },
+  {
+   "name": "python_code",
+   "text": "def fused(vector_ids, bm25_ids):\n    ranks = {doc: 1 / (60 + i) for i, doc in enumerate(vector_ids, 1)}\n    for i, doc in enumerate(bm25_ids, 1):\n        ranks[doc] = ranks.get(doc, 0) + 1 / (60 + i)\n    return sorted(ranks, key=ranks.get, reverse=True)\ndef fused(vector_ids, bm25_ids):\n    ranks = {doc: 1 / (60 + i) for i, doc in enumerate(vector_ids, 1)}\n    for i, doc in enumerate(bm25_ids, 1):\n        ranks[doc] = ranks.get(doc, 0) + 1 / (60 + i)\n    return sorted(ranks, key=ranks.get, reverse=True)\ndef fused(vector_ids, bm25_ids):\n    ranks = {doc: 1 / (60 + i) for i, doc in enumerate(vector_ids, 1)}\n    for i, doc in enumerate(bm25_ids, 1):\n        ranks[doc] = ranks.get(doc, 0) + 1 / (60 + i)\n    return sorted(ranks, key=ranks.get, reverse=True)\ndef fused(vector_ids, bm25_ids):\n    ranks = {doc: 1 / (60 + i) for i, doc in enumerate(vector_ids, 1)}\n    for i, doc in enumerate(bm25_ids, 1):\n        ranks[doc] = ranks.get(doc, 0) + 1 / (60 + i)\n    return sorted(ranks, key=ranks.get, reverse=True)\ndef fused(vector_ids, bm25_ids):\n    ranks = {doc: 1 / (60 + i) for i, doc in enumerate(vector_ids, 1)}\n    for i, doc in enumerate(bm25_ids, 1):\n        ranks[doc] = ranks.get(doc, 0) + 1 / (60 + i)\n    return sorted(ranks, key=ranks.get, reverse=True)\n",
+   "gemini_tokens": 525
+  },
+  {
+   "name": "emoji_tweet",
+   "text": "Shipped it 🚀🔥 finally!!! 🎉🎉🎉 deploys 10min → 2min 😅🤯 Shipped it 🚀🔥 finally!!! 🎉🎉🎉 deploys 10min → 2min 😅🤯 Shipped it 🚀🔥 finally!!! 🎉🎉🎉 deploys 10min → 2min 😅🤯 Shipped it 🚀🔥 finally!!! 🎉🎉🎉 deploys 10min → 2min 😅🤯 Shipped it 🚀🔥 finally!!! 🎉🎉🎉 deploys 10min → 2min 😅🤯 Shipped it 🚀🔥 finally!!! 🎉🎉🎉 deploys 10min → 2min 😅🤯 Shipped it 🚀🔥 finally!!! 🎉🎉🎉 deploys 10min → 2min 😅🤯 Shipped it 🚀🔥 finally!!! 🎉🎉🎉 deploys 10min → 2min 😅🤯 Shipped it 🚀🔥 finally!!! 🎉🎉🎉 deploys 10min → 2min 😅🤯 Shipped it 🚀🔥 finally!!! 🎉🎉🎉 deploys 10min → 2min 😅🤯 ",
+   "gemini_tokens": 211
+  },
+  {
+   "name": "chinese",
+   "text": "调试一个你已经不理解的系统，首先要观察，而不是修复。写下你看到的现象、时间和条件。调试一个你已经不理解的系统，首先要观察，而不是修复。写下你看到的现象、时间和条件。调试一个你已经不理解的系统，首先要观察，而不是修复。写下你看到的现象、时间和条件。调试一个你已经不理解的系统，首先要观察，而不是修复。写下你看到的现象、时间和条件。调试一个你已经不理解的系统，首先要观察，而不是修复。写下你看到的现象、时间和条件。调试一个你已经不理解的系统，首先要观察，而不是修复。写下你看到的现象、时间和条件。调试一个你已经不理解的系统，首先要观察，而不是修复。写下你看到的现象、时间和条件。调试一个你已经不理解的系统，首先要观察，而不是修复。写下你看到的现象、时间和条件。",
+   "gemini_tokens": 208
+  },
+  {
+   "name": "base64_noise",
+   "text": "UvImZaYMEtKJGF2VDuiBNgkWb2sRPReNbA/TkB/yOaGglfIPk5VlDPk4C47bIkprJIoekk6P0K4uGpSSozBfGIy2EJAPnjR/rohtxlB3lex0XEw/yy6yxz4Uk0yGfuBXunJJm/oSHoNrKsFXJu59awr2qxPDjpLK4NFQV7FZmH+UzHQR1xfxRXmyqhAPu7NPpZP+rtJySLdi46tYBfB2WiucHX4PN8RJIb0/ZWTq338UKnJmjEfiI9Fu3YxHtGr8W67iYfU7JhUtJjuoOwN81JYuQ0gBJWuIXpyQUfMgsNuD856nrb0NdObex/PfrsyPZGVmZBp7omYPMBH8NXApHFeZDRoAkSaJGfJdnQYS3zWdYCaiQPRYml15Hx3ZfP76d3p7TxUkGr9XvUN61LEphAU08/OHXCWwi+oGwodM+qTdF7LYQoRd6CpbxTmIiseAVKI5nM/J/MLaMc490Wa9zTozhH5buwf9B8pHeEIxsZr0WHLO77n8WfT5XRQ4Gjp4MlY0e5/85pzXAHrop1jMpBXVqR7oY8i2wDN64y1vyqJVFs3y+Lhldma+8hW5KCv+IAcml+d3zqclnNOY+nmo71knjIwhBQPM+LmmGoa/7yNv/N8x0982B0A2SoA9w5ZTQotr1SEP6L1a5XWpldDnhGvT6uCAIYgmhoIE33DGLpsBxswmLCR5nrkejg9TroSHjnvIxhvijw4/MEYKxRmBc48HwuTpEHFTnPmBm4MzsUZzgojOeoHxP7KF4ODx7ULsj+TxM9dyI2ofZHFQEqs9bRI2q03IH+XGJ/C3pKldJEDiI/d3OL/zGGXifCn9qtU5KbRu/oNnVmsyW1EXuF0EVo11cLQEYlSEn0uD9RAc/OvJOvjgGhVDRQrnxy5FwSHRbNnprdHyQmcmieuDkn6zUxZHDsywLmzlEkTwBKIWzUIVm9s4EUPcH3QCVv6Nau3qRJ8hC4a1PfAc+ClDDC4z7k+gTofCNEpygKwtRVjNBP5ACQMEu4GN+jCDeT7vchuo0aZuqH6L1eNk+IFOsDf7Olcy1eG0uqIjZ/1Y+w3WIQMSoL3hQW4pDhWq12Hegav4SJk+sUsLdS8oRHIAQ132VPj8jFI+CPfhTzdbLgBVYRV5R4CnMz+BxgEXQ9EWJGaWCmQFTE2hOxWV9YfawCeo5LfI4Zhjw1O4/H4mSLmepCUL09W3",
+   "gemini_tokens": 826
+  }
+ ]
+}
