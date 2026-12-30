@@ -23,7 +23,7 @@ Prices are as of December 2026. `index` and a search by meaning send text to bot
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.1.0
+uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.2.0
 mkdir -p ~/library
 export LAZAR_LIBRARY_DATA_DIR=~/library
 ```
