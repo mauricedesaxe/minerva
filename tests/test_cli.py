@@ -155,6 +155,30 @@ def test_index_then_search_finds_the_note_and_names_what_waits(command: Command,
     }
 
 
+def test_a_local_search_needs_no_account_and_each_answer_says_which_search_ran(
+    command: Command, say: Say, *, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plan for free word search: a person can try the library with neither account."""
+    _ = say("put", "--request-key", "tea", stdin=TEA).json_body
+    _ = say("index").json_body
+    ran = {
+        "semantic": say("search", "mint tea").json_body["mode"],
+        "keyword": say("search", "mint tea", "--mode", "keyword").json_body["mode"],
+    }
+    calls = command.gemini.calls
+    command.namespaces.clear()
+    for name in ("NAMESPACE", "GEMINI_API_KEY", "TURBOPUFFER_API_KEY", "TURBOPUFFER_REGION"):
+        monkeypatch.delenv(f"LAZAR_LIBRARY_{name}" if name == "NAMESPACE" else name)
+    answer = say("search", "herbal teas", "--mode", "local", "--kind", "idea").json_body
+    ran["local"] = answer["mode"]
+    assert ran == {"semantic": "semantic", "keyword": "keyword", "local": "local"}
+    [hit] = TypeAdapter(list[Json]).validate_python(answer["hits"])
+    assert _JSON.validate_python(hit["record"])["key"] == "idea:mint-tea"
+    assert (command.gemini.calls, command.namespaces) == (calls, {})
+    unknown = say("search", "tea", "--mode", "local", "--project", "nowhere")
+    assert unknown.error == ("Error: unknown_project: No note or Git project is named 'nowhere'.\n")
+
+
 def test_one_index_run_sends_every_batch(command: Command, say: Say) -> None:
     """Records go in batches of 50, and one run has to finish them all."""
     for number in range(51):
@@ -335,10 +359,12 @@ def test_a_missing_setting_is_named_and_a_free_verb_needs_no_key(
     monkeypatch.setenv("TURBOPUFFER_API_KEY", " ")
     assert say("put", "--request-key", "tea", stdin=TEA).code == 0
     assert say("index").error == (
-        "Error: index_unconfigured: set TURBOPUFFER_API_KEY, GEMINI_API_KEY\n"
+        "Error: index_unconfigured: set TURBOPUFFER_API_KEY, GEMINI_API_KEY. "
+        + "`search --mode local` needs none of them\n"
     )
     assert say("search", "tea", "--mode", "keyword").error == (
-        "Error: index_unconfigured: set TURBOPUFFER_API_KEY\n"
+        "Error: index_unconfigured: set TURBOPUFFER_API_KEY. "
+        + "`search --mode local` needs none of them\n"
     )
     monkeypatch.delenv("LAZAR_LIBRARY_DATA_DIR")
     assert say("list", "note").error == "Error: set LAZAR_LIBRARY_DATA_DIR\n"

@@ -1,9 +1,10 @@
 # Lazar Library
 
-Keep notes and other records in one SQLite file, with every version of each, and find them by meaning.
+Keep notes and other records in one SQLite file, with every version of each, and find them by word or by meaning.
 
 - **One file.** Records live in SQLite. Each edit keeps the version before it, and a retried write changes nothing.
 - **Search by meaning and by word.** Gemini turns text into embeddings, TurboPuffer holds the index, and only changed text is paid for again.
+- **Free to try.** Word search also runs inside SQLite on your computer, with no account.
 - **Points to Git.** Decisions and specs stay in their repositories. A search returns the file, the section and the commit.
 - **Says what it could not search.** An edited record is still found, and one that waits for the index is named.
 - **Yours to extend.** Add your own note kinds, collections and tables.
@@ -11,25 +12,23 @@ Keep notes and other records in one SQLite file, with every version of each, and
 ## What you need
 
 - Python 3.12 and [uv](https://docs.astral.sh/uv/), on Linux or macOS.
+
+That is enough to save, read, list and search by word. To search by meaning, you also need:
+
 - A [Gemini API key](https://ai.google.dev/gemini-api/docs/api-key). Embedding costs $0.15 per million tokens. On the free tier, Google may use what you send to improve its products.
 - A [TurboPuffer account](https://turbopuffer.com/pricing). Its smallest plan has a monthly minimum of $16.
 
-Prices are as of December 2026. Saving, reading and listing records needs neither account. Indexing and searching send text to both services.
+Prices are as of December 2026. `index` and a search by meaning send text to both services. `search --mode local` sends nothing anywhere.
 
 ## Start
 
 ```sh
 uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.1.0
 mkdir -p ~/library
-
 export LAZAR_LIBRARY_DATA_DIR=~/library
-export LAZAR_LIBRARY_NAMESPACE=my-library
-export GEMINI_API_KEY=...
-export TURBOPUFFER_API_KEY=...
-export TURBOPUFFER_REGION=gcp-us-central1
 ```
 
-Save a note, index it and find it:
+Save a note and find it by word, with no account:
 
 ```sh
 lazar-library put --request-key mint-tea-1 <<'JSON'
@@ -41,6 +40,17 @@ lazar-library put --request-key mint-tea-1 <<'JSON'
   "data": {"kind": "idea", "project": "teahouse", "status": "draft"}
 }
 JSON
+lazar-library search "mint teas" --mode local
+```
+
+With both accounts, index it and find it by meaning:
+
+```sh
+export LAZAR_LIBRARY_NAMESPACE=my-library
+export GEMINI_API_KEY=...
+export TURBOPUFFER_API_KEY=...
+export TURBOPUFFER_REGION=gcp-us-central1
+
 lazar-library index
 lazar-library search "herbal drinks in the evening"
 ```
@@ -54,10 +64,22 @@ Give each store a namespace of its own. Rows are numbered from 1 in every store,
 | `put --request-key KEY` | Saves the JSON record on stdin. The same key and record again changes nothing. `--expected-version` refuses the write if someone else edited first. |
 | `get COLLECTION KEY` | Reads a record, or an earlier one with `--version`. |
 | `list COLLECTION` | Pages by key. Narrow with `--tag`, `--since` and `--until`. |
-| `search QUERY` | Finds records and Git files. Narrow with `--project`, `--kind`, `--status`, `--tag`, `--author`, `--since` and `--until`. `--mode keyword` skips Gemini. |
+| `search QUERY` | Finds records and Git files. Narrow with `--project`, `--kind`, `--status`, `--tag`, `--author`, `--since` and `--until`. `--mode` picks the search, as below. |
 | `index` | Sends what changed to the index. `--rebuild` sends every record again, as after a restore. |
 
-Ask in plain English. Small words such as "in" and "the" are left out when a search matches words, but they stay in the text Gemini embeds, so they can still change the match by meaning. A `--mode keyword` search made only of small words uses them.
+### Three ways to search
+
+| `--mode` | Matches | Needs | Reads |
+| --- | --- | --- | --- |
+| `semantic`, the default | Meaning and words | Gemini and TurboPuffer | The index, plus what waits for it |
+| `keyword` | Words | TurboPuffer | The index, plus what waits for it |
+| `local` | Words | No account | Every record and Git file, as they are now |
+
+All three take the same filters and dates, and refuse an unknown project, kind or collection. The answer's `mode` says which one ran. A search never switches to another mode by itself.
+
+`local` builds its word index in memory with SQLite's FTS5, for that one search, from the text that passes the filters. Nothing is stored, so there is nothing to rebuild, back up or fall behind. The price is time: about one second for 10,000 notes of 300 words, and two for 200 Git files.
+
+Ask in plain English. Small words such as "in" and "the" are left out when a search matches words, but they stay in the text Gemini embeds, so they can still change the match by meaning. A `keyword` or `local` search made only of small words uses them.
 
 `index` and `search` take `--max-usd` and refuse to spend more on embeddings. It defaults to $0.10 for `index` and $0.01 for `search`. TurboPuffer's charges are outside that cap.
 
@@ -107,7 +129,7 @@ if __name__ == "__main__":
     raise SystemExit(main(library=LIBRARY))
 ```
 
-To use the library from your own code, open `LIBRARY.session(data_dir)`. Then use `saving.put_record`, `store_records.get`, `search.search` and `runs.index_all`. Every write runs inside `store.write(session)`.
+To use the library from your own code, open `LIBRARY.session(data_dir)`. Then use `saving.put_record`, `store_records.get`, `search.search`, `local_search.search_local` and `runs.index_all`. Every write runs inside `store.write(session)`.
 
 ### Add your own tables
 
