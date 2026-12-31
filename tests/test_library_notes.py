@@ -1,5 +1,7 @@
 """The library plan: notes say their project, kind and status in checked fields, a receipt names a
-record's version instead of copying it, and a host names the kinds its own notes have."""
+record's version instead of copying it, and a host names the kinds its own notes have. The project
+knowledge checklist: a host can require project, status and date on every note, from a registered
+list of projects."""
 
 import json
 from collections.abc import Iterator
@@ -8,16 +10,20 @@ from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
-from returns.result import Failure
+from returns.result import Failure, Result
 from sqlalchemy.orm import Session
 
+from lazar_library.filters import SearchFilters
 from lazar_library.library import Library
-from lazar_library.metadata import NoteKinds
+from lazar_library.local_search import search_local
+from lazar_library.metadata import NOTE_FIELDS, NoteFields, NoteKinds
 from lazar_library.saving import put_record
+from lazar_library.search import Answer, SearchFailure
 from lazar_library.store import open_session
 from lazar_library.store_records import RecordInput, get
 from lazar_library.store_records_models import StoreRequest
 from tests.host import LIBRARY, REMINDER
+from tests.served import TEA, Json, serving, token_for
 
 TEXT = "Three visitors asked to download the menu."
 
@@ -159,3 +165,72 @@ def test_a_guarded_collection_needs_the_version_a_write_replaces(session: Sessio
     assert refused.failure().code == "guarded"
     saved = put_record(session, value, collections=guarded, request_key="new", expected_version=0)
     assert saved.unwrap()["version"] == 1
+
+
+TEAHOUSE = Library(
+    note_fields=NoteFields(projects=("teapot", "shared"), required=frozenset(NOTE_FIELDS))
+)
+"""A host that follows the project knowledge checklist: every note names a registered project, a
+status and the day it holds from."""
+
+
+class _Tool(BaseModel):
+    name: str
+    description: str
+
+
+class _Tools(BaseModel):
+    tools: list[_Tool]
+
+
+class _Listed(BaseModel):
+    result: _Tools
+
+
+def test_a_served_host_names_the_fields_it_requires_and_refuses_a_note_without_them(
+    tmp_path: Path,
+) -> None:
+    """Agents save over MCP, so they read what a note needs from the save tool and are refused
+    there too."""
+    with serving(tmp_path, library=TEAHOUSE) as caller:
+        token = token_for(tmp_path, "ada")
+        refused = caller.call(token, "save", arguments=TEA | {"request_key": "bare"}).error
+        assert refused.startswith("invalid_data:")
+        assert all(f"{name}\n  Field required" in refused for name in NOTE_FIELDS)
+        data: Json = {
+            "kind": "idea",
+            "project": "teapot",
+            "status": "draft",
+            "effective_on": "2026-12-30",
+        }
+        whole: Json = {**TEA, "data": data, "request_key": "whole"}
+        assert caller.call(token, "save", arguments=whole).body["tags"] == [
+            "kind:idea",
+            "project:teapot",
+            "status:draft",
+        ]
+        _, text = caller.post("tools/list", {}, headers={"Authorization": f"Bearer {token}"})
+        [save] = [
+            tool for tool in _Listed.model_validate_json(text).result.tools if tool.name == "save"
+        ]
+        assert '"required":["kind","project","status","effective_on"]' in save.description
+        assert '"project":{"enum":["teapot","shared"]' in save.description
+
+
+def test_a_search_knows_a_registered_project_before_any_note_names_it(session: Session) -> None:
+    def searched(project: str) -> Result[Answer, SearchFailure]:
+        return search_local(
+            session,
+            catalog=TEAHOUSE.catalog,
+            text="menu",
+            top_k=5,
+            filters=SearchFilters(project=project),
+        )
+
+    assert searched("teapot").unwrap().hits == ()
+    assert searched("lighthouse").failure().code == "unknown_project"
+
+
+def test_a_project_registered_twice_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        _ = NoteFields(projects=("teapot", "teapot"))

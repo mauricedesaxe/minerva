@@ -2,14 +2,14 @@
 
 One home per item. A host names the kinds its notes have. Decisions, specs and stories live in
 their project's Git files, which the library only points to, so a note can never claim one of
-those kinds.
+those kinds. A host may also register its projects and require the other fields on every note.
 """
 
 import re
 from collections.abc import Sequence
 from datetime import date
 from enum import StrEnum
-from typing import Annotated, ClassVar, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -109,20 +109,77 @@ NOTE_KINDS = NoteKinds(
 """What a host that names no kinds of its own gets."""
 
 
+_EFFECTIVE_ON = "The day the content holds from, when it is not the day it occurred or was saved."
+
+type NoteField = Literal["project", "status", "effective_on"]
+NOTE_FIELDS: tuple[NoteField, ...] = ("project", "status", "effective_on")
+"""The fields a host may require, in the order a message names them."""
+
+
+class NoteFields(BaseModel):
+    """What a host asks of every note besides its kind."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    projects: Annotated[tuple[Project, ...], Field(min_length=1)] | None = None
+    """The projects a note may name, with a shared one for work that spans several if the host
+    wants it. None takes any project name."""
+    required: frozenset[NoteField] = frozenset()
+    """The fields a save refuses a note without."""
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.projects is not None and len(set(self.projects)) != len(self.projects):
+            raise ValueError("a project is named twice")
+        return self
+
+    def registered(self, project: str | None) -> str | None:
+        """A pydantic validator: the project, if the host registered it or registered none."""
+        if self.projects is not None and project is not None and project not in self.projects:
+            raise ValueError(f"a note's project is one of {', '.join(self.projects)}")
+        return project
+
+    def tag_refusal(self, tags: Sequence[str], data: dict[str, JsonValue]) -> str | None:
+        """Why a note's own tags are refused: search trusts these tags, so each must mean what the
+        typed field would."""
+        if data.get("status") is None and any(tag.startswith(STATUS_TAG) for tag in tags):
+            return "Set a note's status in data.status, not with a status: tag."
+        if data.get("project") is not None:
+            return None
+        named = {tag.removeprefix(PROJECT_TAG) for tag in tags if tag.startswith(PROJECT_TAG)}
+        if len(named) > 1:
+            return "A note has one project: set it in data.project, not with several project tags."
+        return next(filter(None, map(self._project_tag_refusal, named)), None)
+
+    def _project_tag_refusal(self, name: str) -> str | None:
+        try:
+            _ = _PROJECT.validate_python(name)
+        except ValidationError:
+            return (
+                f"{PROJECT_TAG + name!r} is not a project tag: use lowercase words joined by "
+                + "hyphens, 60 characters at most."
+            )
+        try:
+            _ = self.registered(name)
+        except ValueError as error:
+            return f"{PROJECT_TAG + name!r} names no registered project: {error}."
+        return None
+
+
 class NoteRecord(StoredData):
     kind: Kind
     project: Project | None = None
     status: Status | None = None
-    effective_on: date | None = Field(
-        default=None,
-        description="The day the content holds from, when it is not the day it occurred or was saved.",
-    )
+    effective_on: date | None = Field(default=None, description=_EFFECTIVE_ON)
     original_created_at: AwareDatetime | None = None
     original_updated_at: AwareDatetime | None = None
 
 
-def note_model(kinds: NoteKinds) -> type[NoteRecord]:
-    """`NoteRecord` narrowed to a host's kinds, so its JSON schema lists them."""
+def note_model(kinds: NoteKinds, fields: NoteFields | None = None) -> type[NoteRecord]:
+    """`NoteRecord` narrowed to a host's kinds, projects and required fields, so its JSON schema
+    lists them."""
+    fields = fields or NoteFields()
+    need = fields.required
 
     def known(value: str) -> str:
         if value in {str(kind) for kind in GitKind}:
@@ -139,6 +196,23 @@ def note_model(kinds: NoteKinds) -> type[NoteRecord]:
         "NoteRecord",
         __base__=NoteRecord,
         kind=(Annotated[Kind, AfterValidator(known), listed], ...),
+        project=_project_field(fields),
+        status=(Status, ...) if "status" in need else (Status | None, None),
+        effective_on=(date, Field(description="The day the content holds from."))
+        if "effective_on" in need
+        else (date | None, Field(default=None, description=_EFFECTIVE_ON)),
+    )
+
+
+def _project_field(fields: NoteFields) -> tuple[object, object]:
+    """A note's project, required or not, with the registered names in its JSON schema."""
+    registered, names = AfterValidator(fields.registered), fields.projects
+    if "project" in fields.required:
+        return Annotated[Project, registered], Field(
+            json_schema_extra=None if names is None else {"enum": [*names]}
+        )
+    return Annotated[Project | None, registered], Field(
+        default=None, json_schema_extra=None if names is None else {"enum": [*names, None]}
     )
 
 
@@ -158,24 +232,3 @@ def note_tags(_: RecordInput, data: dict[str, JsonValue]) -> tuple[tuple[str, ..
     fields = ((KIND_TAG, "kind"), (PROJECT_TAG, "project"), (STATUS_TAG, "status"))
     owned = [(prefix, data[name]) for prefix, name in fields if data.get(name) is not None]
     return tuple(prefix for prefix, _ in owned), [f"{prefix}{value}" for prefix, value in owned]
-
-
-def tag_refusal(tags: Sequence[str], data: dict[str, JsonValue]) -> str | None:
-    """Why a note's own tags are refused: search trusts these tags, so each must mean what the
-    typed field would."""
-    if data.get("status") is None and any(tag.startswith(STATUS_TAG) for tag in tags):
-        return "Set a note's status in data.status, not with a status: tag."
-    if data.get("project") is not None:
-        return None
-    named = {tag.removeprefix(PROJECT_TAG) for tag in tags if tag.startswith(PROJECT_TAG)}
-    if len(named) > 1:
-        return "A note has one project: set it in data.project, not with several project tags."
-    for name in named:
-        try:
-            _ = _PROJECT.validate_python(name)
-        except ValidationError:
-            return (
-                f"{PROJECT_TAG + name!r} is not a project tag: use lowercase words joined by "
-                + "hyphens, 60 characters at most."
-            )
-    return None

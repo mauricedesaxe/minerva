@@ -32,7 +32,16 @@ def test_the_example_program_saves_and_lists_its_own_records(tmp_path: Path) -> 
 
     records: tuple[tuple[str, str, dict[str, object]], ...] = (
         ("recipe", "mint-tea", {"minutes": 5}),
-        ("note", "tasting:first-flush", {"kind": "tasting"}),
+        (
+            "note",
+            "tasting:first-flush",
+            {
+                "kind": "tasting",
+                "project": "teahouse",
+                "status": "draft",
+                "effective_on": "2026-12-30",
+            },
+        ),
     )
     for collection, key, data in records:
         record: dict[str, object] = {

@@ -1,13 +1,20 @@
 """What a collection is, and the library's own one: notes."""
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
 from pydantic import BaseModel, JsonValue, ValidationError
 from returns.result import Failure, Result, Success
 
-from lazar_library.metadata import NOTE_KINDS, NoteKinds, note_model, note_tags, tag_refusal
+from lazar_library.metadata import (
+    NOTE_FIELDS,
+    NOTE_KINDS,
+    NoteFields,
+    NoteKinds,
+    note_model,
+    note_tags,
+)
 from lazar_library.store_records import RecordInput
 
 NOTE = "note"
@@ -44,12 +51,13 @@ class Collection:
         return Success(record.model_dump(mode="json", by_alias=True))
 
 
-def note_collection(kinds: NoteKinds = NOTE_KINDS) -> Collection:
+def note_collection(kinds: NoteKinds = NOTE_KINDS, fields: NoteFields | None = None) -> Collection:
+    fields = fields or NoteFields()
     return Collection(
         name=NOTE,
         key_pattern=kinds.key_pattern,
         description="Stored note or report",
-        model=note_model(kinds),
+        model=note_model(kinds, fields),
         tags=("kind:<kind>", "project:<project>", "status:<status>"),
         rules=(
             f"`data.kind` is one of {', '.join(f'`{name}`' for name in kinds.names)}. Decisions, "
@@ -60,14 +68,27 @@ def note_collection(kinds: NoteKinds = NOTE_KINDS) -> Collection:
                 + "is corrected."
                 for kind, prefix in kinds.also_under.items()
             ),
+            *_field_rules(fields),
             "A save writes the `kind:`, `project:` and `status:` tags from the typed fields, and "
             + "refuses a `status:` tag without `data.status`.",
-            "`data.effective_on` is the day the content holds from. Without it, listing and "
+            "`data.effective_on` is the day the content holds from, which listing and search use."
+            if "effective_on" in fields.required
+            else "`data.effective_on` is the day the content holds from. Without it, listing and "
             + "search use `occurred_at`, then the day the note was saved.",
             "Search leaves out hidden kinds and `superseded` notes unless `kind` or `status` asks "
             + "for them.",
         ),
         key_fits=kinds.key_fits,
-        refuse_tags=tag_refusal,
+        refuse_tags=fields.tag_refusal,
         derive_tags=note_tags,
     )
+
+
+def _field_rules(fields: NoteFields) -> Iterator[str]:
+    required = [f"`data.{name}`" for name in NOTE_FIELDS if name in fields.required]
+    if required:
+        listed = ", ".join(required[:-1]) + " or " if len(required) > 1 else ""
+        yield f"A save refuses a note without {listed}{required[-1]}."
+    if fields.projects is not None:
+        names = ", ".join(f"`{name}`" for name in fields.projects)
+        yield f"`data.project` and a `project:` tag name one of {names}."
