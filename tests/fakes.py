@@ -126,9 +126,13 @@ class FakeGemini:
         texts = [item.content.parts[0].text for item in items]
         self.embedded.extend(texts)
         dims = items[0].output_dimensionality
-        heads = [[float(len(text)), 1.0, *self.lead] for text in texts]
-        vectors = [[*head, *([0.0] * (dims - len(head)))] for head in heads]
+        vectors = [self.vector(text, dims=dims) for text in texts]
         return FakeResponse({"embeddings": [{"values": vector} for vector in vectors]})
+
+    def vector(self, text: str, *, dims: int) -> list[float]:
+        """The embedding this fake gives `text`. Texts of one length get the same one."""
+        head = [float(len(text)), 1.0, *self.lead]
+        return [*head, *([0.0] * (dims - len(head)))]
 
 
 class FakeNamespace:

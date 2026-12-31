@@ -83,9 +83,9 @@ A search by word finds a note that shares words with your question. A search by 
 
 An embedding is a list of numbers that stands for what a text means. Gemini makes one for each text, and TurboPuffer finds the ones closest to your question. Gemini charges for the text it reads, so `index` sends only what is new or changed.
 
-<img src="docs/figures/index.svg" width="760" alt="Four items since the last index run. A note with no change is not sent anywhere. A note with a new status and the same text keeps its embedding, and only TurboPuffer is updated. A note with edited text is embedded again. A Git file with one edited line is embedded again as a whole and replaced in the index.">
+<img src="docs/figures/index.svg" width="760" alt="Four items since the last index run. A note with no change is not sent anywhere. A note with a new status and the same text keeps its embedding, and only TurboPuffer is updated. A note with edited text is embedded again. A Git file with one edited section has only that section embedded again, and its other sections keep their embeddings.">
 
-Embeddings of records are kept in your SQLite file. Those of Git files are kept only in the index. Long texts are split at their headings, so a result can name the section that matched.
+Embeddings of records are kept in your SQLite file. Those of Git files are kept only in the index. Long texts are split at their headings, so a result can name the section that matched. When a Git file changes, each section whose text is unchanged, even one that moved, keeps the embedding the index holds for it, and only new or edited sections are paid for. The spend cap counts only those. A new title changes every section, since each one starts with it.
 
 ### Answering a search
 

@@ -57,7 +57,19 @@ STORE_SCHEMA: dict[str, AttributeSchemaParam] = {
     "tags": {"type": "[]string", "filterable": True},
     **{
         name: {"type": "string", "filterable": False}
-        for name in ("home", "repo", "path", "title", "heading", "git_sha", "blob", "section_sha")
+        for name in (
+            "home",
+            "repo",
+            "path",
+            "title",
+            "heading",
+            "git_sha",
+            "blob",
+            "section_sha",
+            "embedding_model",
+        )
     },
 }
-"""The store's namespace: records, and pointers to Git files, which alone carry the last group."""
+"""The store's namespace: records, and pointers to Git files, which alone carry the last group.
+A Git row's `embedding_model` says which model made its vector, because the index is the only
+place that vector is kept."""

@@ -34,6 +34,7 @@ FIELDS = {
     "git_sha",
     "blob",
     "section_sha",
+    "embedding_model",
 }
 
 
