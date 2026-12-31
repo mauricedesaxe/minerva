@@ -1,0 +1,19 @@
+socket:
+  enabled: true
+  path: "/Users/reader/Library/Application Support/teahouse/replica/litestream.sock"
+snapshot:
+  interval: 24h
+  retention: 336h
+logging:
+  level: warn
+  stderr: true
+dbs:
+  - path: "/Users/reader/teahouse data/teahouse.sqlite3"
+    replica:
+      type: s3
+      bucket: "teahouse-backups"
+      path: "replica/teahouse-20261021T080000Z"
+      endpoint: "https://acct123.r2.cloudflarestorage.com"
+      region: auto
+      access-key-id: "made-up-id"
+      secret-access-key: "made-up \"secret\" $HOME \\ \u00e9"

@@ -7,10 +7,10 @@ import argparse
 import json
 import sys
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal
-from typing import ClassVar, Protocol, override
+from typing import TYPE_CHECKING, ClassVar, Protocol, override
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from returns.result import Failure, Result, Success
@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 from turbopuffer import Turbopuffer
 
 from lazar_library import store
-from lazar_library.environment import Settings, read_settings, usable_key
+from lazar_library.backup_input import BackupInput
+from lazar_library.environment import Settings, read_backup_settings, read_settings, usable_key
 from lazar_library.filters import SearchFilters
 from lazar_library.gemini import GeminiClient
 from lazar_library.library import Library
@@ -29,6 +30,12 @@ from lazar_library.saving import put_record
 from lazar_library.search import Answer, GitHit, RecordHit, SearchMode, Waiting, search
 from lazar_library.store_records import RecordInput, RecordRef, get, list_records, resolve
 from lazar_library.vectors import SearchIndex
+
+if TYPE_CHECKING:
+    from lazar_library.backup import Dependencies as BackupDependencies
+
+type _Wired = Result[BackupDependencies, str]
+"""Lazy, so that only a backup command imports the S3 client."""
 
 _UNMATCHED_NAMED = 20
 
@@ -212,12 +219,61 @@ class Index(Verb):
         )
 
 
+class Backup(BackupInput, Verb):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=False)
+
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        from lazar_library.backup_cli import run_backup
+
+        wired = _backup(host, needs_store=self.operation == "install")
+        if isinstance(wired, Failure):
+            return wired
+        said = run_backup(wired.unwrap(), self)
+        if said.code != 0:
+            return Failure(_one_line([said.output, *said.errors]))
+        return Success({"output": said.output, "notes": said.errors})
+
+
+class BackupRun(Verb):
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        from lazar_library import backup
+
+        wired = _backup(host, needs_store=True)
+        if isinstance(wired, Failure):
+            return wired
+        refused: list[str] = []
+        _ = backup.run(replace(wired.unwrap(), log=refused.append))
+        return Failure(_one_line(refused))
+
+
+def _backup(host: Host, *, needs_store: bool) -> _Wired:
+    from lazar_library.backup_cli import command_dependencies
+
+    store_file = host.settings.data_dir / host.library.db_file
+    if needs_store and not store_file.is_file():
+        return Failure(
+            f"no store at {store_file}. Save a record first, or correct LAZAR_LIBRARY_DATA_DIR"
+        )
+    return read_backup_settings().map(
+        lambda given: command_dependencies(host.library, host.settings.data_dir, settings=given)
+    )
+
+
+def _one_line(said: list[str]) -> str:
+    """`_refuse` adds its own prefix."""
+    return " ".join(line.removeprefix("Error: ") for line in said if line)
+
+
 VERBS: dict[str, type[Verb]] = {
     "put": Put,
     "get": Get,
     "list": List,
     "search": Search,
     "index": Index,
+    "backup": Backup,
+    "backup run": BackupRun,
 }
 
 
@@ -380,7 +436,32 @@ def _parser() -> argparse.ArgumentParser:
     _ = index.add_argument(
         "--rebuild", action="store_true", help="send every record again, as after a restore"
     )
+    _add_backup(verbs.add_parser("backup", help="copy the store to S3 storage, and restore it"))
     return parser
+
+
+def _add_backup(parser: argparse.ArgumentParser) -> None:
+    operations = parser.add_subparsers(metavar="operation", required=True)
+
+    def operation(name: str, about: str) -> argparse.ArgumentParser:
+        added = operations.add_parser(name, help=about, argument_default=argparse.SUPPRESS)
+        added.set_defaults(operation=name)
+        return added
+
+    running = operations.add_parser("run", help="replicate in the foreground until stopped")
+    running.set_defaults(command="backup run")
+    _ = operation("status", "report the last upload; exit 1 when it is late")
+    _ = operation("install", "keep replicating in the background, on macOS only")
+    _ = operation("uninstall", "stop the background job and delete the storage key it used")
+    restoring = operation("restore", "rebuild the store, or another file, from its backup")
+    _ = restoring.add_argument("--target", help="the file to write; the store itself by default")
+    _ = restoring.add_argument("--at", help="a moment to go back to, as 2026-01-31T09:00:00Z")
+    _ = restoring.add_argument("--path", help="an earlier replica path in the bucket")
+    _ = restoring.add_argument("--key", help="a gzip copy of a store in the bucket")
+    _ = restoring.add_argument("--file", help="a gzip copy of a store on this computer")
+    _ = restoring.add_argument(
+        "--replace", action="store_true", help="move what stands at the target aside"
+    )
 
 
 def _add_days(parser: argparse.ArgumentParser) -> None:

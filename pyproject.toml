@@ -1,6 +1,6 @@
 [project]
 name = "lazar-library"
-version = "0.2.0"
+version = "0.3.0"
 description = "Versioned notes and records in one SQLite file, found by word with SQLite, or by meaning with Gemini embeddings and TurboPuffer."
 readme = "README.md"
 license = "LicenseRef-MITNC-1.0"
@@ -9,6 +9,7 @@ requires-python = ">=3.12,<3.13"
 # Every version is pinned exactly, so the lockfile decides nothing on its own.
 dependencies = [
     "alembic==1.20.0",
+    "boto3==1.43.113",
     "pydantic==2.13.4",
     "requests==2.32.3",
     "returns==0.26.0",
@@ -24,7 +25,10 @@ dev = [
     "basedpyright==1.39.10",
     "httpx==0.28.1",
     "pytest==9.0.3",
+    "pyyaml==6.0.5",
     "ruff==0.16.10",
+    "types-boto3[s3]==1.43.112",
+    "types-pyyaml==6.0.12.20261223",
     "types-requests==2.33.0.20260906",
     "vulture==2.16",
     "xenon==0.9.3",
@@ -47,7 +51,7 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM102", "SIM300", "RET504", "S110", "S113", "S603", "RUF005", "RUF007", "RUF100"]
+select = ["E", "F", "I", "UP", "B", "SIM102", "SIM300", "RET504", "S110", "S113", "S311", "S603", "S606", "RUF005", "RUF007", "RUF100"]
 ignore = ["E501", "UP040"]
 
 [tool.pytest.ini_options]
