@@ -29,7 +29,7 @@ Prices are as of December 2026. `index` and a search by meaning send text to bot
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/minerva@v0.5.1
+uv tool install git+https://github.com/mauricedesaxe/minerva@v0.6.0
 mkdir -p ~/library
 export LAZAR_LIBRARY_DATA_DIR=~/library
 ```
@@ -167,7 +167,7 @@ A second store on one computer needs a backup folder of its own and, on macOS, a
 One computer keeps the file and serves it over [MCP](https://modelcontextprotocol.io). Every other computer, person and agent uses it from there.
 
 ```sh
-uv tool install "lazar-library[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.5.1"
+uv tool install "lazar-library[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.6.0"
 lazar-library access add ada
 lazar-library access add research-bot --agent
 lazar-library serve
@@ -178,6 +178,8 @@ lazar-library serve
 The server listens at `http://127.0.0.1:8000/mcp`, which only this computer can reach.
 
 **Everyone with a token can read everything and save to every collection.** There are no permissions yet, so give a token only to someone who may see it all.
+
+**For a company**, [this guide](docs/company.md) goes from an empty server to a library the whole team uses. It has a container image, backups, adding and removing people, and a restore to practise.
 
 [Sharing the library](docs/serving.md) shows how to reach it from another computer, remove someone, limit what it costs, read Git files and keep it running.
 
@@ -265,6 +267,10 @@ tools/check.sh
 ```
 
 GitHub Actions runs the same script and a secret scan on every push and pull request. The tests replace both services, so they need no keys.
+
+It also builds the container image and runs the commands of the [company guide](docs/company.md) with it. That check runs on an Intel or AMD processor. To do it on your computer, with Docker, build the image under the name in the guide's `compose.yaml` and run `tools/follow_guide.py`.
+
+A tag such as `v0.6.0` runs the same check, then builds the image for ARM too and publishes both. GitHub keeps a new package private, so the first time, make it public in its settings. Then check that anyone can pull it, with an empty folder in place of your own Docker sign-in: `docker --config "$(mktemp -d)" pull` and the image with its new version.
 
 ## License
 
