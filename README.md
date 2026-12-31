@@ -1,13 +1,13 @@
 # Lazar Library
 
-Lazar Library is a command-line tool and Python package that keeps your notes and records in one SQLite file, saves every version of each, and searches them together with the decisions and specs in your Git repositories.
+Lazar Library is a very lightweight, very searchable data store for any content or information you want to keep. It is a command-line tool and Python package: add your notes, get them back and search through them.
 
 You can search by word for free, with no account. With a Gemini and a TurboPuffer account, you can also search by meaning. People use it from a shell. Scripts and AI agents can too, because records go in as JSON and answers come out as JSON.
 
-<img src="docs/figures/overview.svg" width="760" alt="You, a script or an AI agent save notes into library.sqlite3 on your computer. Decisions and specs stay in your Git repositories. A search by word reads both there. Search by meaning is optional: index sends what changed to Gemini, which turns text into numbers, and TurboPuffer finds the closest. A note comes back whole. A Git file comes back as a path, a section and a commit.">
+<img src="docs/figures/overview.svg" width="760" alt="You, a script or an AI agent save notes into library.sqlite3 on your computer. A search by word reads them there. Search by meaning is optional: index sends what changed to Gemini, which turns text into numbers, and TurboPuffer finds the closest. A note comes back whole.">
 
 - **One file.** Your records live in SQLite, on your computer. Each edit keeps the version before it.
-- **Git files stay in Git.** You [name the folders to search](#add-your-own-kinds-and-collections), and the library never copies them into its file.
+- **Anything worth keeping.** Ideas, research, feedback, logs, or [kinds of your own](#add-your-own-kinds-and-collections).
 - **Safe to retry.** Sending the same save twice changes nothing, and an edit can refuse to overwrite a version you have not seen.
 - **Honest answers.** A search says which results the index has not caught up with, and names what it could not match.
 - **Yours to extend.** Add your own note kinds, collections and tables.
@@ -172,6 +172,8 @@ LIBRARY = Library(
 if __name__ == "__main__":
     raise SystemExit(main(library=LIBRARY))
 ```
+
+The `git` setting is optional. With it, a search also covers Markdown files committed to your Git repositories, here each file under `decisions`. The library never copies them into its file.
 
 To use the library from your own code, open `LIBRARY.session(data_dir)`. Then use `saving.put_record`, `store_records.get`, `search.search`, `local_search.search_local` and `runs.index_all`. Every write runs inside `store.write(session)`.
 
