@@ -234,3 +234,31 @@ def test_filler_words_are_left_out_of_word_matching_for_a_fixed_vector(session: 
                 assert found(question, None) == ["idea:tea"], question
             assert found([form], near) == ["idea:tea", "research:headings"], form
     assert found(["the"], None) == ["research:headings"]
+
+
+def test_any_number_of_hits_gives_the_first_hits_of_one_ranking(session: Session) -> None:
+    """Bounded check: every number of hits a caller may ask for, 1 to 50. The long run log fills
+    the first rows of the list by meaning, as one file's sections did in a live search where its
+    first five hits were not the first five of thirty."""
+    namespace = MemoryNamespace()
+    runs = " ".join(
+        f"Night build {night} took {30 + night % 17} minutes on runner {night % 4}."
+        for night in range(700)
+    )
+    _save(session, "research:night-builds", text=runs)
+    for number in range(12):
+        words = " ".join(("red", "check", "main", "runner", "fix")[: 1 + number % 5])
+        _save(session, f"research:check-{number}", text=f"Note {number} on the {words}.")
+    _index(session, namespace)
+    near = _vector(namespace, "Night build 0 took")
+
+    def first(top_k: int) -> list[str]:
+        answer = search(
+            session, namespace, catalog=CATALOG, text="red check main fix", top_k=top_k, vector=near
+        ).unwrap()
+        return _keys(session, answer)
+
+    widest = first(50)
+    assert len(widest) == 13
+    for top_k in range(1, 51):
+        assert first(top_k) == widest[:top_k], top_k

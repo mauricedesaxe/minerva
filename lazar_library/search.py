@@ -36,12 +36,18 @@ from lazar_library.git_search import (
 from lazar_library.index import pending_records
 from lazar_library.metadata import NOTE_KINDS, PROJECT_TAG, GitKind, NoteKinds
 from lazar_library.namespace import ContentNamespace
-from lazar_library.ranking import fuse, shared_words, without_filler
+from lazar_library.ranking import fuse, lift, shared_words, without_filler
 from lazar_library.store_records_models import Record, RecordTag
 
 _RECORD_ID = "record:"
+MAX_HITS = 50
+"""The most hits a caller may ask for; the command line and the server refuse more."""
 _CANDIDATES_PER_HIT = 4
 """Rows asked for per hit wanted: chunks of one item collapse, and some no longer qualify."""
+_ROWS_PER_LIST = MAX_HITS * _CANDIDATES_PER_HIT
+"""Every search asks each list for the rows the largest one needs. Asking for fewer cut a list
+short where one file's sections filled it, so the same question ranked differently for five hits
+than for thirty, and the first five hits were not the first five of thirty."""
 
 
 class SearchMode(StrEnum):
@@ -161,7 +167,8 @@ def search(
     """Keyword search alone, or fused with a vector search when `vector` is given.
 
     Filler words match nothing, except in a keyword search that holds no other word. With a vector,
-    such a query is ranked by meaning alone.
+    such a query is ranked by meaning alone. A Git file is a project's own settled text, so it is
+    lifted above notes that match about as well.
     """
     wanted = scope(SearchFilters() if filters is None else filters, catalog.kinds)
     refused = refusal(session, catalog, filters=wanted.filters)
@@ -171,7 +178,11 @@ def search(
     if not words and vector is None:
         words = text
     asked = _ask(
-        namespace, words=words, width=top_k * _CANDIDATES_PER_HIT, vector=vector, wanted=wanted
+        namespace,
+        words=words,
+        width=max(top_k * _CANDIDATES_PER_HIT, _ROWS_PER_LIST),
+        vector=vector,
+        wanted=wanted,
     )
     if isinstance(asked, Failure):
         return asked
@@ -305,7 +316,7 @@ def _answer(
     files = by_words(view, words)
     local: list[tuple[HitKey, int]] = [*by_text.items(), *files]
     legs = [*found.legs, [key for key, _ in sorted(local, key=lambda item: item[1], reverse=True)]]
-    scores = fuse(legs)
+    scores = lift(fuse(legs), lambda key: isinstance(key, GitFileKey), lists=len(found.legs))
     ranked = {key for key in scores if isinstance(key, int)}
     records = accepted(
         session,

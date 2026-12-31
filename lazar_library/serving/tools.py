@@ -23,7 +23,7 @@ from lazar_library.library import Library
 from lazar_library.namespace import ContentNamespace
 from lazar_library.runs import embed_query, pending_count
 from lazar_library.saving import put_record
-from lazar_library.search import SearchMode, SearchProblem
+from lazar_library.search import MAX_HITS, SearchMode, SearchProblem
 from lazar_library.serving.background import Background
 from lazar_library.serving.clones import Clones
 from lazar_library.serving.save_queue import SaveQueue
@@ -236,7 +236,7 @@ class Tools:
         author: Annotated[str | None, Field(min_length=1)] = None,
         since: Since = None,
         until: Until = None,
-        top_k: Annotated[int, Field(ge=1, le=50)] = 10,
+        top_k: Annotated[int, Field(ge=1, le=MAX_HITS)] = 10,
     ) -> dict[str, object]:
         with _call():
             try:

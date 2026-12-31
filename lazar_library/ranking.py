@@ -1,7 +1,7 @@
 """Order what several searches found into one list, and match words without an index."""
 
 import re
-from collections.abc import Hashable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from math import log
 from typing import NamedTuple
 
@@ -36,6 +36,27 @@ def fuse[K: Hashable](legs: Iterable[Sequence[K]]) -> dict[K, float]:
         for rank, key in enumerate(dict.fromkeys(leg), start=1):
             scores[key] = scores.get(key, 0.0) + 1 / (RRF_K + rank)
     return scores
+
+
+LIFT_PER_LIST = 0.25
+"""How much the lifted keys' own list counts for each list that searched, where each of those
+counts 1. A quarter per list moves a lifted key about 20 places up in each list. Measured on live
+questions: a guide then passes unrelated notes it trails, and most notes that answer a question
+keep their place in the top five. Half per list buried answering notes under any Git file that
+matched a little."""
+
+
+def lift[K: Hashable](
+    scores: Mapping[K, float], chosen: Callable[[K], bool], *, lists: int
+) -> dict[K, float]:
+    """The scores, with the chosen keys also ranked by one more list, in the order their scores put
+    them, weighed against the number of lists that searched. A chosen key only climbs, and never
+    passes a chosen key that scored higher: its share falls as its place does."""
+    ranked = sorted((key for key in scores if chosen(key)), key=lambda key: -scores[key])
+    lifted = dict(scores)
+    for rank, key in enumerate(ranked, start=1):
+        lifted[key] += LIFT_PER_LIST * lists / (RRF_K + rank)
+    return lifted
 
 
 class Corpus(NamedTuple):
