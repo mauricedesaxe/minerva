@@ -270,7 +270,7 @@ GitHub Actions runs the same script and a secret scan on every push and pull req
 
 It also builds the container image and runs the commands of the [company guide](docs/company.md) with it. That check runs on an Intel or AMD processor. To do it on your computer, with Docker, build the image under the name in the guide's `compose.yaml` and run `tools/follow_guide.py`.
 
-A tag such as `v0.6.0` runs the same check, then builds the image for ARM too and publishes both. GitHub keeps a new package private, so the first time, make it public in its settings. Then check that anyone can pull it, with an empty folder in place of your own Docker sign-in: `docker --config "$(mktemp -d)" pull` and the image with its new version.
+A tag such as `v0.6.0` runs the same check, then builds the image for ARM too and publishes both. The package is public. After each release, check that anyone can pull it, with an empty folder in place of your own Docker sign-in: `docker --config "$(mktemp -d)" pull` and the image with its new version.
 
 ## License
 
