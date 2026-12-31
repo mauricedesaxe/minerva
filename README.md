@@ -101,7 +101,7 @@ Each result carries an `index_state`:
 | `pending` | It is not indexed yet. Its words matched. |
 | `unverified` | The Git repository could not be read, so the file may have changed. |
 
-A `local` search uses no index, so everything it finds is `current`.
+A `local` search never uses that index, so everything it finds is `current`.
 
 ## Commands
 
@@ -122,11 +122,13 @@ A `local` search uses no index, so everything it finds is `current`.
 | --- | --- | --- | --- |
 | `semantic`, the default | Meaning and words | Gemini and TurboPuffer | The index, plus what waits for it |
 | `keyword` | Words | TurboPuffer | The index, plus what waits for it |
-| `local` | Words | No account | Every record and Git file, as they are now |
+| `local` | Words | No account | Your notes and Git files, as they are now |
 
 All three take the same filters and dates, and refuse an unknown project, kind or collection. The answer's `mode` says which one ran. A search never switches to another mode by itself.
 
-`local` builds its word index in memory with SQLite's FTS5, for that one search, from the text that passes the filters. Nothing is stored, so there is nothing to rebuild, back up or fall behind. The price is time: about one second for 10,000 notes of 300 words, and two for 200 Git files.
+`local` keeps a word index beside your store, in `library.sqlite3.words`. Each search first reads what was saved or deleted since the last one, by any program, so it finds every note saved before it began. A typical search takes about 20 ms over 10,000 notes of 300 words, and a tenth of a second over 100,000. Very common words can take ten times as long. The first search builds the index, which takes about one second for 10,000 notes and 12 for 100,000. Git files are read again for each search: 200 of them take about two seconds.
+
+You never have to look after that file. It is made from your notes, so leave it out of your backups and delete it whenever you like: the next search builds it again. A search does the same after a restore or an update, and when the file is damaged. If the file cannot be used, because the disk is full for example, the search builds the index in memory instead. It holds the words of your notes, so only those who can read the store can read it.
 
 Ask in plain English. Small words such as "in" and "the" are left out when a search matches words, but they stay in the text Gemini embeds, so they can still change the match by meaning. A `keyword` or `local` search made only of small words uses them.
 
@@ -199,7 +201,7 @@ if __name__ == "__main__":
 
 The `git` setting is optional. With it, a search also covers Markdown files committed to your Git repositories, here each file under `decisions`. The library never copies them into its file.
 
-To use the library from your own code, open `LIBRARY.session(data_dir)`. Then use `saving.put_record`, `store_records.get`, `search.search`, `local_search.search_local` and `runs.index_all`. Every write runs inside `store.write(session)`.
+To use the library from your own code, open `LIBRARY.session(data_dir)`. Then use `saving.put_record`, `store_records.get`, `search.search`, `local_search.search_local` and `runs.index_all`. Every write runs inside `store.write(session)`. Save and delete notes through the library, or in a migration: a `local` search does not see an edit made to its tables any other way.
 
 ### Add your own tables
 
@@ -298,7 +300,7 @@ The rebuild removes every record from the index and sends the restored ones agai
 - **Records** cost Gemini nothing if they were embedded before, because their embeddings are in the store.
 - **Git files** keep their embeddings only in the index. A rebuild leaves them alone. If the namespace itself is lost, they are embedded and paid for again, up to `--max-usd` in each run.
 
-The index itself needs no backup.
+Neither index needs a backup: not this one, and not the word index of a `local` search.
 
 ### If you wrote your own `litestream.yml`
 

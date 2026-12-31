@@ -134,6 +134,24 @@ def write(session: Session) -> Generator[None]:
     units.committed += driver.total_changes - started_at
 
 
+@contextmanager
+def one_moment(session: Session) -> Generator[None]:
+    """Every read inside sees the store as it stands at the first one, whatever others save
+    meanwhile. Inside a write unit that already holds, and what is pending is written first.
+
+    It begins on the driver, below the guard, which still refuses every write."""
+    driver = _driver(_pinned(session))
+    if driver.in_transaction:
+        session.flush()
+        yield
+        return
+    _ = driver.execute("BEGIN")
+    try:
+        yield
+    finally:
+        driver.rollback()
+
+
 @dataclass
 class _Units:
     """Write unit bookkeeping on one pinned connection, born with its DBAPI connection.
@@ -455,10 +473,16 @@ def run(main: Callable[[], int]) -> int:
 
 
 def store_failure(error: DBAPIError) -> str | None:
-    """What a store failure means to the user, or None when the error is a bug. SQLite reports
-    extended codes such as `SQLITE_BUSY_SNAPSHOT`, so the primary code is the first two parts."""
-    name = error_name(error.orig)
-    return None if name is None else STORE_FAILURES.get("_".join(name.split("_")[:2]))
+    """What a store failure means to the user, or None when the error is a bug."""
+    code = primary_code(error.orig)
+    return None if code is None else STORE_FAILURES.get(code)
+
+
+def primary_code(error: BaseException | None) -> str | None:
+    """SQLite reports extended codes such as `SQLITE_BUSY_SNAPSHOT`. The primary one is the first
+    two parts."""
+    name = error_name(error)
+    return None if name is None else "_".join(name.split("_")[:2])
 
 
 def error_name(error: BaseException | None) -> str | None:
