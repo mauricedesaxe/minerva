@@ -79,7 +79,7 @@ def may_match_git(filters: SearchFilters) -> bool:
 def view_git(
     namespace: ContentNamespace, home: GitHome, *, wanted: Scope
 ) -> Result[GitView, ProviderFailure]:
-    projects = _asked(home, wanted)
+    projects = asked_projects(home, wanted)
     if not projects:
         return Success({})
     return indexed_files(namespace).map(
@@ -90,15 +90,7 @@ def view_git(
     )
 
 
-def view_git_unindexed(home: GitHome, *, wanted: Scope) -> GitView:
-    """For a search that asks no index: every file that passes the filters is in `waiting`."""
-    return {
-        project.name: _view(home, project, indexed={}, wanted=wanted)
-        for project in _asked(home, wanted)
-    }
-
-
-def _asked(home: GitHome, wanted: Scope) -> list[GitProject]:
+def asked_projects(home: GitHome, wanted: Scope) -> list[GitProject]:
     if not may_match_git(wanted.filters):
         return []
     return [item for item in home.projects if wanted.filters.project in (None, item.name)]

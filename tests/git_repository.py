@@ -18,7 +18,9 @@ PROJECT = GitProject(
 
 
 class Repository:
-    """A real Git checkout, whose commits carry a fixed date."""
+    """A real Git checkout. Each commit is dated on `day`."""
+
+    day: str = "2026-11-25"
 
     def __init__(self, root: Path) -> None:
         self.home = GitHome(root, (PROJECT,))
@@ -28,8 +30,8 @@ class Repository:
 
     def git(self, *arguments: str) -> str:
         dates = {
-            "GIT_AUTHOR_DATE": "2026-11-25T10:00:00Z",
-            "GIT_COMMITTER_DATE": "2026-11-25T10:00:00Z",
+            "GIT_AUTHOR_DATE": f"{self.day}T10:00:00Z",
+            "GIT_COMMITTER_DATE": f"{self.day}T10:00:00Z",
         }
         names = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
         done = subprocess.run(  # noqa: S603  # Fixed Git subcommands on a temporary repository.
