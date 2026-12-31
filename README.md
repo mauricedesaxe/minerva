@@ -28,7 +28,7 @@ Prices are as of December 2026. `index` and a search by meaning send text to bot
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.3.1
+uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.3.2
 mkdir -p ~/library
 export LAZAR_LIBRARY_DATA_DIR=~/library
 ```
@@ -257,7 +257,7 @@ loginctl enable-linger
 
 The second command keeps it running while you are logged out. The other `backup` commands need the same variables. Load them into a shell with `set -a; . ~/.config/lazar-library.env; set +a`.
 
-**The background job is for macOS only.** There, `lazar-library backup install` sets up a launchd job that starts at login, so you need no service manager. Run it again after you change a key. `backup uninstall` stops the job and deletes the key it used. On Linux, `install` changes nothing and names `backup run`.
+**The background job is for macOS only.** There, `lazar-library backup install` sets up a launchd job that starts at login, so you need no service manager. Run it again after you change a key. `backup uninstall` stops the job and deletes the key it used. Each command that stops the job, a reinstall and a restore over the store too, waits until launchd has ended it, and fails if launchd still lists it 30 seconds later. On Linux, `install` changes nothing and names `backup run`.
 
 `lazar-library backup status` names the last upload. It exits with code 1 when nothing is running, when Litestream cannot copy new saves, for example because the disk is full, or when the last upload is more than five minutes old. A scheduled check can then warn you. A save made in the last few seconds may not be uploaded yet.
 

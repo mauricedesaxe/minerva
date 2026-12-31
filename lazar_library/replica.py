@@ -72,6 +72,10 @@ from lazar_library.replica_domain import (
 )
 
 LAUNCHCTL = "/bin/launchctl"
+_STOP_WAIT = 30.0
+"""Seconds `stop` waits for launchd to drop the job. On macOS 15 launchd ended a job that ignored
+the stop after 5 seconds, so this leaves room for a slow computer, not for a stuck job."""
+_STOP_LOOK = 0.5
 FOREGROUND = "`backup run`"
 _STAMP = "%Y%m%dT%H%M%SZ"
 
@@ -422,13 +426,27 @@ def load_agent(deps: Dependencies) -> Result[None, ReplicaError]:
 
 
 def stop(deps: Dependencies) -> Result[None, ReplicaError]:
-    """Unload the agent, so nothing reads the store while a restore replaces it."""
+    """Unload the agent and wait until launchd no longer lists it, so nothing reads the store while
+    a restore replaces it."""
     if not agent_loaded(deps):
         return Success(None)
     ran = deps.launchctl(["bootout", _target(deps)])
-    if ran.returncode == 0 or not agent_loaded(deps):
-        return Success(None)
-    return Failure(AgentFailed("launchctl bootout", ran.output or f"exit {ran.returncode}"))
+    # bootout answers while Litestream still shuts down. Until its process ends it reads the store
+    # and launchd lists the job, refusing a bootstrap with error 5, and a start would take the
+    # dying job for a new one.
+    waited = 0.0
+    while agent_loaded(deps):
+        if waited >= _STOP_WAIT:
+            return Failure(AgentFailed("launchctl bootout", _still_listed(ran)))
+        deps.sleep(_STOP_LOOK)
+        waited += _STOP_LOOK
+    return Success(None)
+
+
+def _still_listed(bootout: Ran) -> str:
+    if bootout.returncode != 0:
+        return bootout.output or f"exit {bootout.returncode}"
+    return f"launchd still lists the job {_STOP_WAIT:g} seconds later"
 
 
 def uninstall(deps: Dependencies) -> Result[None, ReplicaError]:

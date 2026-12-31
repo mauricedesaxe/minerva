@@ -39,6 +39,7 @@ from tests.backup_world import (
     PREFIX,
     SIGNING_KEY,
     UNREADABLE,
+    FakeLaunchd,
     World,
     make_world,
 )
@@ -74,7 +75,7 @@ def test_a_second_install_reloads_the_agent_on_the_same_path_with_no_download(
 
     assert world.pointer() == [FIRST_PATH, str(world.deps.store)]
     assert world.downloads == 1
-    assert world.launchd.calls == ["print", "bootout", "bootstrap"]
+    assert world.launchd.calls == ["print", "bootout", "print", "bootstrap"]
 
 
 def test_refuses_a_download_that_does_not_match_the_pinned_hash(world: World) -> None:
@@ -122,6 +123,67 @@ def test_a_failed_bootstrap_retries_then_names_launchctl(world: World) -> None:
         AgentFailed("launchctl bootstrap", "Bootstrap failed: 5: Input/output error")
     )
     assert world.launchd.calls.count("bootstrap") == 11
+
+
+EXIT_TIMES = [quarter / 4 for quarter in range(141)]
+"""Every time from 0 to 35 seconds, in quarter seconds, that the old process may take to end."""
+
+
+def test_stop_succeeds_exactly_when_launchd_drops_the_job_within_30_seconds(world: World) -> None:
+    """A bounded check of the rule that stop returns only once launchd no longer lists the job,
+    and fails once it still does about 30 seconds after the bootout. On macOS 15.8.3 the job stays
+    listed for up to 5 seconds after bootout answers 0."""
+    for exit_takes in EXIT_TIMES:
+        launchd = FakeLaunchd()
+        launchd.loaded = True
+        launchd.exit_takes = exit_takes
+        stopped = replica.stop(replace(world.deps, launchctl=launchd, sleep=launchd.sleep))
+        if exit_takes <= 30:
+            assert stopped == Success(None), exit_takes
+            assert not launchd.listed, exit_takes
+        else:
+            refused = AgentFailed(
+                "launchctl bootout", "launchd still lists the job 30 seconds later"
+            )
+            assert stopped == Failure(refused), exit_takes
+            assert launchd.clock >= 30, exit_takes
+
+
+def test_a_refused_bootout_fails_once_the_job_is_still_listed_30_seconds_later(
+    world: World,
+) -> None:
+    world.launchd.loaded = True
+    world.launchd.refuse["bootout"] = Ran(5, "Boot-out failed: 5: Input/output error")
+
+    stopped = replica.stop(world.deps)
+
+    assert stopped == Failure(
+        AgentFailed("launchctl bootout", "Boot-out failed: 5: Input/output error")
+    )
+    assert world.launchd.listed
+    assert world.launchd.clock >= 30
+
+
+def test_an_install_over_a_running_job_starts_a_new_one_after_the_old_one_ends(
+    world: World,
+) -> None:
+    """Before this, the install took the still listed, dying job for the new one, and then no
+    backup ran."""
+    _ = replica.install(world.deps).unwrap()
+    world.launchd.exit_takes = 1.5
+
+    assert replica.install(world.deps) == Success(FIRST_PATH)
+
+    assert world.launchd.loaded
+
+
+def test_uninstall_returns_once_launchd_no_longer_lists_the_job(world: World) -> None:
+    _ = replica.install(world.deps).unwrap()
+    world.launchd.exit_takes = 4.0
+
+    assert replica.uninstall(world.deps) == Success(None)
+
+    assert not world.launchd.listed
 
 
 def test_uninstall_deletes_the_key_and_a_reinstall_continues_the_same_path(world: World) -> None:
