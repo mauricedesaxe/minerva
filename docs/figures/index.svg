@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 404" width="680" height="404" role="img" aria-labelledby="t d">
   <title id="t">What an index run sends</title>
-  <desc id="d">A note with no change is not sent. A note with a new status and the same text reuses its stored embedding, so only TurboPuffer is updated. A note whose text changed is embedded again. A Git file with one edited line is embedded again as a whole.</desc>
+  <desc id="d">A note with no change is not sent. A note with a new status and the same text reuses its stored embedding, so only TurboPuffer is updated. A note whose text changed is embedded again. A Git file with one edited section has only that section embedded again, and its other sections keep their embeddings.</desc>
   <style>
     :root { color-scheme: light dark; --plate: #edf3f0; --ink: #1b2925; --muted: #51635c; --card: #fff; --line: #b9cbc3; --rule: #c4485a; --mint: #17795a; --mint-fill: #d2ebdf; --amber: #8f5600; --amber-fill: #f9e8c8; --blue: #245f98; --blue-fill: #dbe8f5; }
     @media (prefers-color-scheme: dark) { :root { --plate: #15201c; --ink: #e5efeb; --muted: #a3b7af; --card: #22302b; --line: #465c53; --rule: #e58592; --mint: #63cfa5; --mint-fill: #1e4536; --amber: #f2ba63; --amber-fill: #45351a; --blue: #8dbdec; --blue-fill: #20384f; } }
@@ -48,10 +48,10 @@
   <text x="582" y="267" class="mid">note updated</text>
   <rect x="24" y="310" width="236" height="60" rx="5" class="card"/>
   <text x="36" y="335" class="m">decisions/water.md</text>
-  <text x="36" y="356" class="s">Git file, one line edited</text>
+  <text x="36" y="356" class="s">Git file, one section edited</text>
   <path d="M260 340H506" class="go"/>
   <path d="M497 334L506 340L497 346" class="go"/>
-  <rect x="315" y="321" width="146" height="38" rx="19" class="card"/>
-  <text x="388" y="345" class="mid b amber">embeds all of it</text>
+  <rect x="311" y="321" width="154" height="38" rx="19" class="card"/>
+  <text x="388" y="345" class="mid b amber">embeds 1 section</text>
   <text x="582" y="345" class="mid">file replaced</text>
 </svg>

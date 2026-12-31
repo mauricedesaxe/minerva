@@ -3,7 +3,9 @@
 The index is derived: every row can be rebuilt from Git, and none of it reaches the store. Each
 section of a file is one row, which carries the text to search and where that text lives. The
 index itself is the only record of what was indexed, so a rerun compares it with Git and mends any
-difference, a deleted or renamed file included.
+difference, a deleted or renamed file included. It is also the only place the embeddings of Git
+files are kept, so a changed file takes each section it still has, word for word, from its own
+rows and pays Gemini only for new or edited sections.
 """
 
 import hashlib
@@ -11,10 +13,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time
 from decimal import Decimal
-from functools import partial
+from functools import cached_property, partial
 from typing import ClassVar
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from returns.result import Failure, Result, Success
 from turbopuffer import NotFoundError, TurbopufferError
 from turbopuffer.types.custom import Filter
@@ -62,6 +64,21 @@ class GitRow(GitPointer):
     section_sha: str
 
 
+class _HeldSection(BaseModel):
+    """A row's vector and what it was embedded from. Rows written before `embedding_model` was
+    kept lack it, so their vectors are never reused: the model that made them is unknown."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True)
+
+    section_sha: str
+    embedding_model: str
+    vector: list[float] = Field(min_length=1)
+
+
+type Held = dict[str, list[float]]
+"""Vectors a file's rows hold under the run's model, by the SHA-256 of the section text."""
+
+
 def file_id(project: str, path: str) -> DocId:
     """A path can outgrow the index's id limit, so it is hashed, with room left for `#<section>`."""
     digest = hashlib.sha256(f"{project}:{path}".encode()).hexdigest()
@@ -80,6 +97,8 @@ class ProjectOutcome:
     commit: str | None = None
     indexed: int = 0
     removed: int = 0
+    reused: int = 0
+    """Sections of changed files that kept the embedding the index held for their text."""
     waiting: int = 0
     """Changed files the spend cap left for the next run."""
     unavailable: str | None = None
@@ -112,16 +131,44 @@ def indexed_files(
 ) -> Result[Indexed, ProviderFailure]:
     """Read from each file's first row, which is written last, so a file counts as indexed only
     once every row of it was sent."""
+    listed = _rows_where(namespace, part, exclude=["vector", "content"])
+    if isinstance(listed, Failure):
+        return listed
     found: Indexed = {}
+    for item in listed.unwrap():
+        if (row := git_row(item)) is not None:
+            found.setdefault(row.repo, {})[row.path] = row.blob
+    return Success(found)
+
+
+def _held_vectors(target: SearchIndex, parent: DocId) -> Result[Held, ProviderFailure]:
+    """Every row of the file counts, a first row or not, because a row's vector always belongs to
+    its own `section_sha`, even when an earlier send broke off before the file was finished."""
+    listed = _rows_where(target.namespace, ("parent", "Eq", parent), exclude=["content"])
+    if isinstance(listed, Failure):
+        return listed
+    held: Held = {}
+    for item in listed.unwrap():
+        try:
+            row = _HeldSection.model_validate({**(item.model_extra or {}), "vector": item.vector})
+        except ValidationError:
+            continue
+        if row.embedding_model == target.embedding_model and len(row.vector) == target.dims:
+            held[row.section_sha] = row.vector
+    return Success(held)
+
+
+def _rows_where(
+    namespace: ContentNamespace, part: Filter, *, exclude: list[str]
+) -> Result[list[Row], ProviderFailure]:
+    found: list[Row] = []
     after: str | None = None
     while True:
-        page = _page(namespace, part, after=after)
+        page = _page(namespace, part, after=after, exclude=exclude)
         if isinstance(page, Failure):
             return page
         rows = page.unwrap()
-        for item in rows:
-            if (row := git_row(item)) is not None:
-                found.setdefault(row.repo, {})[row.path] = row.blob
+        found.extend(rows)
         if len(rows) < LISTING_PAGE:
             return Success(found)
         after = str(rows[-1].id)
@@ -143,7 +190,7 @@ def _held_files(namespace: ContentNamespace) -> Result[Indexed, ProviderFailure]
 
 
 def _page(
-    namespace: ContentNamespace, part: Filter, *, after: str | None
+    namespace: ContentNamespace, part: Filter, *, after: str | None, exclude: list[str]
 ) -> Result[Sequence[Row], ProviderFailure]:
     """`exclude_attributes` because TurboPuffer refuses `include_attributes` on names the
     namespace has not seen, as before the first Git row."""
@@ -154,7 +201,7 @@ def _page(
         "rank_by": ("id", "asc"),
         "top_k": LISTING_PAGE,
         "filters": ("And", wanted),
-        "exclude_attributes": ["vector", "content"],
+        "exclude_attributes": exclude,
     }
     try:
         response = namespace.multi_query(queries=[query])
@@ -254,21 +301,73 @@ def _sync(
         if isinstance(read, Failure):
             done.unavailable = read.failure().reason
             return Success(None)
-        text = read.unwrap()
-        tokens = sum(len(section.text.encode()) for section in text.sections)
-        if _cost(outcome.tokens + tokens) > max_usd:
+        planned = _plan(target, read.unwrap(), indexed=path in indexed)
+        if isinstance(planned, Failure):
+            return planned
+        plan = planned.unwrap()
+        if _cost(outcome.tokens + plan.tokens) > max_usd:
             done.waiting += 1
             continue
         changed = last_change(checkout, path)
         if isinstance(changed, Failure):
             done.unavailable = changed.failure().reason
             return Success(None)
-        sent = _send(target, text, change=changed.unwrap())
+        sent = _send(target, plan, change=changed.unwrap())
         if isinstance(sent, Failure):
             return sent
-        outcome.tokens += tokens
+        outcome.tokens += plan.tokens
         done.indexed += 1
+        done.reused += plan.reused
     return Success(None)
+
+
+@dataclass(frozen=True)
+class _SendPlan:
+    """One file's sections, and which of them Gemini has to embed: those whose text no row of the
+    file holds under this model. A text the file repeats is embedded once."""
+
+    text: GitText
+    held: Held
+
+    @cached_property
+    def keys(self) -> list[str]:
+        """Each section's `section_sha`, the SHA-256 of its text, which `held` is keyed by."""
+        return [hashlib.sha256(section.text.encode()).hexdigest() for section in self.text.sections]
+
+    @cached_property
+    def fresh(self) -> list[str]:
+        unheld = (
+            section.text
+            for section, key in zip(self.text.sections, self.keys, strict=True)
+            if key not in self.held
+        )
+        return list(dict.fromkeys(unheld))
+
+    @property
+    def tokens(self) -> int:
+        """Bytes stand in for tokens, as a byte is never less than one token."""
+        return sum(len(text.encode()) for text in self.fresh)
+
+    @property
+    def reused(self) -> int:
+        return sum(key in self.held for key in self.keys)
+
+    def vectors(self, embedded: list[list[float]]) -> list[list[float]]:
+        made = dict(zip(self.fresh, embedded, strict=True))
+        return [
+            self.held.get(key) or made[section.text]
+            for section, key in zip(self.text.sections, self.keys, strict=True)
+        ]
+
+
+def _plan(
+    target: SearchIndex, text: GitText, *, indexed: bool
+) -> Result[_SendPlan, ProviderFailure]:
+    """A file the index never held has no rows to take vectors from, so it costs no query."""
+    if not indexed:
+        return Success(_SendPlan(text, {}))
+    parent = file_id(text.file.project, text.file.path)
+    return _held_vectors(target, parent).map(partial(_SendPlan, text))
 
 
 def _delete(
@@ -283,15 +382,16 @@ def _delete(
 
 
 def _send(
-    target: SearchIndex, text: GitText, *, change: LastChange
+    target: SearchIndex, plan: _SendPlan, *, change: LastChange
 ) -> Result[None, ProviderFailure]:
     """The first section vouches for the file. An older version's goes before any other section
     changes, and the new one comes last, so a run that breaks off leaves the file unfinished even
     when Git then goes back to the older version."""
-    vectors = embed_group(target, [section.text for section in text.sections])
-    if isinstance(vectors, ProviderFailure):
-        return Failure(vectors)
-    rows = _rows(text, vectors, change=change)
+    embedded = embed_group(target, plan.fresh)
+    if isinstance(embedded, ProviderFailure):
+        return Failure(embedded)
+    text = plan.text
+    rows = _rows(plan, plan.vectors(embedded), model=target.embedding_model, change=change)
     parent = file_id(text.file.project, text.file.path)
     unvouched = _remove(target, ("id", "Eq", f"{parent}#0"))
     if isinstance(unvouched, Failure):
@@ -304,9 +404,9 @@ def _send(
 
 
 def _rows(
-    text: GitText, vectors: list[list[float]], *, change: LastChange
+    plan: _SendPlan, vectors: list[list[float]], *, model: str, change: LastChange
 ) -> list[dict[str, object]]:
-    file = text.file
+    text, file = plan.text, plan.text.file
     day = text.status_day or change.day
     shared: dict[str, object] = {
         "collection": GIT_COLLECTION,
@@ -323,6 +423,7 @@ def _rows(
         "title": text.title,
         "git_sha": change.git_sha,
         "blob": file.blob,
+        "embedding_model": model,
     }
     return [
         {
@@ -331,10 +432,12 @@ def _rows(
             "content": section.text,
             "chunk": number,
             "heading": section.heading,
-            "section_sha": hashlib.sha256(section.text.encode()).hexdigest(),
+            "section_sha": key,
             **shared,
         }
-        for number, (section, vector) in enumerate(zip(text.sections, vectors, strict=True))
+        for number, (section, key, vector) in enumerate(
+            zip(text.sections, plan.keys, vectors, strict=True)
+        )
     ]
 
 

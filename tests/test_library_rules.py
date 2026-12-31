@@ -5,6 +5,7 @@ missing unsaid, receipts that give back what was saved, and a Git index that mir
 """
 
 import itertools
+from collections import Counter
 from collections.abc import Iterator
 from datetime import date, datetime
 from decimal import Decimal
@@ -37,8 +38,8 @@ def session(tmp_path: Path) -> Iterator[Session]:
         yield store.session
 
 
-def _target(namespace: MemoryNamespace) -> SearchIndex:
-    client = GeminiClient(api_key="test", post=FakeGemini(), sleep=lambda _: None)
+def _target(namespace: MemoryNamespace, gemini: FakeGemini | None = None) -> SearchIndex:
+    client = GeminiClient(api_key="test", post=gemini or FakeGemini(), sleep=lambda _: None)
     return SearchIndex(namespace, client, dims=4)
 
 
@@ -238,13 +239,17 @@ def test_every_receipt_gives_back_what_its_write_saved(session: Session) -> None
 
 _SHORT = "# Ink\n\nInk is scarce."
 _LONG = "# Ink\n\nInk is scarce.\n\n## Why\n\nThe mill burned.\n\n## Since\n\nLast winter."
-_EDITED = _LONG.replace("Last winter", "Last spring")
+_EDITED = _LONG.replace("Last winter.", "Last spring rain.")
+_MOVED = "# Ink\n\nInk is scarce.\n\n## Since\n\nLast winter.\n\n## Why\n\nThe mill burned."
 _SECTIONS: dict[str | None, dict[str, str]] = {
     None: {},
     _SHORT: {"Ink": "Ink is scarce."},
     _LONG: {"Ink": "Ink is scarce.", "Why": "The mill burned.", "Since": "Last winter."},
-    _EDITED: {"Ink": "Ink is scarce.", "Why": "The mill burned.", "Since": "Last spring."},
+    _EDITED: {"Ink": "Ink is scarce.", "Why": "The mill burned.", "Since": "Last spring rain."},
+    _MOVED: {"Ink": "Ink is scarce.", "Since": "Last winter.", "Why": "The mill burned."},
 }
+"""Every section text has a length of its own, so the fake's vector names the text it was made
+from, and a vector reused for the wrong section is seen."""
 _FILES = ("decisions/a.md", "decisions/b.md")
 type _State = tuple[str | None, str | None]
 _PAIRS: tuple[tuple[_State, ...], ...] = tuple(
@@ -260,8 +265,12 @@ def test_the_git_index_mirrors_git_after_any_change_and_any_failed_write(
     tmp_path: Path, *, histories: tuple[tuple[_State, ...], ...]
 ) -> None:
     """Rule: once a run finishes, the index holds each declared file's current sections and nothing
-    else, whatever was added, edited, renamed, deleted or put back, and wherever an earlier run
-    broke off. Every write of every run but the last is made to fail once."""
+    else, whatever was added, edited, moved, renamed, deleted or put back, and wherever an earlier
+    run broke off. Every write of every run but the last is made to fail once.
+
+    Rule: each section's vector is the embedding of its own text, and Gemini embeds only sections
+    whose text no row of the same file held before the run, as the ask to embed only changed
+    sections says."""
     repository, commits = Repository(tmp_path), dict[_State, str]()
     for state in dict.fromkeys(itertools.chain.from_iterable(histories)):
         commits[state] = repository.commit(dict(zip(_FILES, state, strict=True)))
@@ -279,15 +288,34 @@ def test_the_git_index_mirrors_git_after_any_change_and_any_failed_write(
                     namespace.failing_writes.clear()
                 if not broke:
                     break
-                _ = index_git(_target(namespace), repository.home, max_usd=Decimal("0.10")).unwrap()
+                held = _texts_by_file(namespace)
+                gemini = FakeGemini()
+                target = _target(namespace, gemini)
+                _ = index_git(target, repository.home, max_usd=Decimal("0.10")).unwrap()
                 case = (history, broken_run, broken_write)
                 assert _held_sections(namespace) == sorted(
                     (path, heading, body)
                     for path, text in zip(_FILES, history[-1], strict=True)
                     for heading, body in _SECTIONS[text].items()
                 ), case
+                for row in namespace.rows.values():
+                    assert row["vector"] == gemini.vector(str(row["content"]), dims=4), case
+                unheld = Counter(
+                    text
+                    for parent, texts in _texts_by_file(namespace).items()
+                    for text in texts - held.get(parent, set())
+                )
+                assert Counter(gemini.embedded) <= unheld, case
                 checked += 1
-    assert checked > 300
+    assert checked > 600
+
+
+def _texts_by_file(namespace: MemoryNamespace) -> dict[str, set[str]]:
+    """The section texts each file's rows hold, by the file's id."""
+    found: dict[str, set[str]] = {}
+    for row in namespace.rows.values():
+        found.setdefault(str(row["parent"]), set()).add(str(row["content"]))
+    return found
 
 
 def _held_sections(namespace: MemoryNamespace) -> list[tuple[str, str, str]]:

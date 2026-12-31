@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from lazar_library.filters import SearchFilters
-from lazar_library.gemini import GeminiClient
+from lazar_library.gemini import DEFAULT_EMBEDDING_MODEL, GeminiClient
 from lazar_library.git_files import GitHome
 from lazar_library.git_index import GitOutcome, git_status, index_git
 from lazar_library.git_search import IndexState
@@ -41,9 +41,16 @@ def repository(tmp_path: Path) -> Repository:
     return Repository(tmp_path / "projects")
 
 
-def _index(namespace: MemoryNamespace, home: GitHome, *, max_usd: str = "0.10") -> GitOutcome:
-    client = GeminiClient(api_key="test", post=FakeGemini(), sleep=lambda _: None)
-    target = SearchIndex(namespace, client, dims=4)
+def _index(
+    namespace: MemoryNamespace,
+    home: GitHome,
+    *,
+    max_usd: str = "0.10",
+    gemini: FakeGemini | None = None,
+    model: str = DEFAULT_EMBEDDING_MODEL,
+) -> GitOutcome:
+    client = GeminiClient(api_key="test", post=gemini or FakeGemini(), sleep=lambda _: None)
+    target = SearchIndex(namespace, client, model=model, dims=4)
     return index_git(target, home, max_usd=Decimal(max_usd)).unwrap()
 
 
@@ -183,3 +190,58 @@ Publish the walrus package.
             [hit] = _answer(store.session, namespace, home=home, text=words).hits
             assert isinstance(hit, GitHit)
             assert (hit.pointer.title, hit.pointer.heading) == ("Port to C#", heading)
+
+
+GUIDE = """# Unreal guide
+
+## Build
+Run the editor build before you open the map.
+
+## Lighting
+Bake the lights on the night map.
+
+## Release
+Package the game for Windows.
+"""
+EDITED_SECTION = "Unreal guide: Lighting\n\nBake the lights on the harbour map."
+"""The section the edit below leaves, as the index embeds it: title and heading, then the body."""
+
+
+def test_an_edited_file_sends_gemini_only_its_edited_section(
+    tmp_path: Path, repository: Repository
+) -> None:
+    """The ask to embed only what changed: a changed file pays only for its new or edited
+    sections, so a long guide edited often stays cheap to keep indexed."""
+    namespace, home = MemoryNamespace(), repository.home
+    _ = repository.commit({"decisions/guide.md": GUIDE})
+    _ = _index(namespace, home)
+    _ = repository.commit({"decisions/guide.md": GUIDE.replace("night map", "harbour map")})
+    edited_cost = Decimal(len(EDITED_SECTION)) * Decimal("0.15") / 1_000_000
+    gemini = FakeGemini()
+    outcome = _index(namespace, home, gemini=gemini, max_usd=str(edited_cost))
+    assert gemini.embedded == [EDITED_SECTION]
+    assert outcome.cost == edited_cost
+    assert (outcome.projects["teapot"].indexed, outcome.projects["teapot"].reused) == (1, 2)
+    with open_session(tmp_path) as store:
+        for words, heading in (("editor build", "Build"), ("harbour map", "Lighting")):
+            answer = _answer(store.session, namespace, home=home, text=words)
+            assert _places(answer)[0] == ("decisions/guide.md", heading, IndexState.CURRENT)
+
+
+def test_a_vector_is_reused_only_from_the_model_that_made_it(repository: Repository) -> None:
+    """The ask to embed only what changed, kept safe: Git embeddings live only in the index, so a
+    section whose row names another model, or none as rows of earlier versions do, is embedded
+    again."""
+    namespace, home = MemoryNamespace(), repository.home
+    _ = repository.commit({"decisions/guide.md": GUIDE})
+    _ = _index(namespace, home)
+    _ = repository.commit({"decisions/guide.md": GUIDE + "\n## Notes\nCheck the fog.\n"})
+    gemini = FakeGemini()
+    _ = _index(namespace, home, gemini=gemini, model="gemini-embedding-002")
+    assert len(gemini.embedded) == 4
+    for row in namespace.rows.values():
+        del row["embedding_model"]
+    _ = repository.commit({"decisions/guide.md": GUIDE})
+    gemini = FakeGemini()
+    _ = _index(namespace, home, gemini=gemini, model="gemini-embedding-002")
+    assert len(gemini.embedded) == 3
