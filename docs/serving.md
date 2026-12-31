@@ -1,12 +1,12 @@
 # Share the library with other computers and people
 
-The [README](../README.md#share-it-with-other-computers-and-people) shows how to install and start the server. This page is about reaching it, who may call, what it costs and keeping it running.
+The [README](../README.md#share-it-with-other-computers-and-people) shows how to install and start the server. To run it for a company in a container, follow [the company guide](company.md). This page is about reaching it, who may call, what it costs and keeping it running.
 
 ## Reach it from another computer
 
 A token travels with each call, so the connection has to be encrypted. Pick one:
 
-- **Tailscale.** Leave the server on 127.0.0.1 and run `tailscale serve --bg 8000` beside it. Your tailnet then reaches it at `https://COMPUTER.TAILNET.ts.net/mcp`.
+- **Tailscale.** Leave the server on 127.0.0.1 and run `tailscale serve --bg --https=8443 8000` beside it, with a port that `tailscale serve status` does not list. Your tailnet then reaches it at `https://COMPUTER.TAILNET.ts.net:8443/mcp`. The certificate puts the name `COMPUTER.TAILNET.ts.net` into public logs for good, so rename the computer in Tailscale first if its name is private.
 - **Another VPN that encrypts.** Listen on the computer's address in it, such as `lazar-library serve --host 10.0.0.5`.
 - **A public server.** Leave the server on 127.0.0.1, and put a proxy with an HTTPS certificate in front.
 
@@ -19,7 +19,7 @@ Then give the address and the token to your MCP client. Many read a file like th
   "mcpServers": {
     "library": {
       "type": "http",
-      "url": "https://COMPUTER.TAILNET.ts.net/mcp",
+      "url": "https://COMPUTER.TAILNET.ts.net:8443/mcp",
       "headers": { "Authorization": "Bearer TOKEN" }
     }
   }
