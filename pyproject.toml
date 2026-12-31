@@ -25,8 +25,10 @@ dev = [
     "basedpyright==1.39.10",
     "httpx==0.28.1",
     "pytest==9.0.3",
+    "pyyaml==6.0.5",
     "ruff==0.16.10",
     "types-boto3[s3]==1.43.112",
+    "types-pyyaml==6.0.12.20261223",
     "types-requests==2.33.0.20260906",
     "vulture==2.16",
     "xenon==0.9.3",
@@ -49,7 +51,7 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM102", "SIM300", "RET504", "S110", "S113", "S603", "RUF005", "RUF007", "RUF100"]
+select = ["E", "F", "I", "UP", "B", "SIM102", "SIM300", "RET504", "S110", "S113", "S311", "S603", "S606", "RUF005", "RUF007", "RUF100"]
 ignore = ["E501", "UP040"]
 
 [tool.pytest.ini_options]
