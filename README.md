@@ -19,7 +19,7 @@ Prices are as of December 2026. Saving, reading and listing records needs neithe
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.1.0
+uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.1.1
 mkdir -p ~/library
 
 export LAZAR_LIBRARY_DATA_DIR=~/library
