@@ -162,6 +162,32 @@ def test_restoring_the_live_store_needs_replace_and_starts_a_new_replica_path(
     assert world.pointer() == [new_path, str(live)]
 
 
+def test_a_restore_over_the_store_leaves_it_alone_until_launchd_drops_the_old_job(
+    world: World, tmp_path: Path
+) -> None:
+    """While launchd still lists the job, Litestream may still read the store."""
+    run = Terminal(world)
+    live = world.deps.store
+    seed_channels(live.parent, "C9")
+    assert run("install") == 0
+    world.replica_copy = store_bytes(tmp_path, "replica", "C1")
+    world.launchd.exit_takes = 3.0
+    while_listed: list[list[str]] = []
+
+    def look_at_the_store(_verb: str) -> None:
+        if world.launchd.ending:
+            while_listed.append(channels(live))
+
+    world.launchd.before = look_at_the_store
+
+    assert run("restore", replace=True) == 0, run.text
+
+    assert while_listed
+    assert all(held == ["C9"] for held in while_listed), while_listed
+    assert channels(live) == ["C1"]
+    assert world.launchd.loaded
+
+
 def test_a_restore_moves_the_old_store_aside_with_what_litestream_kept_beside_it(
     world: World, tmp_path: Path
 ) -> None:
