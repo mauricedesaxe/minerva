@@ -1,5 +1,5 @@
 """The plan for free word search: it needs no account, takes the same filters and dates and refuses
-the same requests as a search of the index, follows every edit, and keeps no index of its own."""
+the same requests as a search of the index, and follows every edit."""
 
 from collections.abc import Iterator
 from datetime import date, datetime

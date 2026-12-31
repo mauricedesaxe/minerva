@@ -1,7 +1,9 @@
 """Order what several searches found into one list, and match words without an index."""
 
 import re
-from collections.abc import Hashable, Iterable, Sequence
+from collections.abc import Hashable, Iterable, Mapping, Sequence
+from math import log
+from typing import NamedTuple
 
 RRF_K = 60
 """The usual reciprocal-rank-fusion constant: high enough that no single first place decides."""
@@ -33,6 +35,35 @@ def fuse[K: Hashable](legs: Iterable[Sequence[K]]) -> dict[K, float]:
     for leg in legs:
         for rank, key in enumerate(dict.fromkeys(leg), start=1):
             scores[key] = scores.get(key, 0.0) + 1 / (RRF_K + rank)
+    return scores
+
+
+class Corpus(NamedTuple):
+    """The texts a word is weighed against: how many there are, and their words together."""
+
+    texts: int
+    words: int
+
+
+_K1, _B = 1.2, 0.75
+
+
+def bm25[K: Hashable](
+    phrases: Iterable[Mapping[K, int]], *, lengths: Mapping[K, int], corpus: Corpus
+) -> dict[K, float]:
+    """Score each text that holds any of the phrases, given how often each holds each one.
+
+    The formula, its constants and its order of operations are those of FTS5's own `bm25()`, which
+    cannot leave out the texts that a filter does. So the result is, to the last bit, what FTS5
+    gives for an index of the filtered texts alone."""
+    scores: dict[K, float] = {}
+    average = corpus.words / corpus.texts if corpus.texts else 0.0
+    for held in phrases:
+        rarity = log((corpus.texts - len(held) + 0.5) / (len(held) + 0.5))
+        weight = rarity if rarity > 0 else 1e-6
+        for text, count in held.items():
+            damped = count + _K1 * (1 - _B + _B * lengths[text] / average)
+            scores[text] = scores.get(text, 0.0) + weight * (count * (_K1 + 1.0) / damped)
     return scores
 
 
