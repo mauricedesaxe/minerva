@@ -9,6 +9,7 @@ requires-python = ">=3.12,<3.13"
 # Every version is pinned exactly, so the lockfile decides nothing on its own.
 dependencies = [
     "alembic==1.20.0",
+    "boto3==1.43.113",
     "pydantic==2.13.4",
     "requests==2.32.3",
     "returns==0.26.0",
@@ -25,6 +26,7 @@ dev = [
     "httpx==0.28.1",
     "pytest==9.0.3",
     "ruff==0.16.10",
+    "types-boto3[s3]==1.43.112",
     "types-requests==2.33.0.20260906",
     "vulture==2.16",
     "xenon==0.9.3",
