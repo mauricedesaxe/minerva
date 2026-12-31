@@ -18,10 +18,7 @@ import hashlib
 import os
 import platform
 import shutil
-import socket
-import subprocess
 import sys
-import tarfile
 import time
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
@@ -30,9 +27,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import requests
 from returns.result import Failure, Result, Success
 
+from lazar_library import replica_system as system
 from lazar_library.environment import inherited_with
 from lazar_library.object_storage import (
     Bucket,
@@ -76,25 +73,6 @@ FOREGROUND = "`backup run`"
 _STAMP = "%Y%m%dT%H%M%SZ"
 
 
-def _download(url: str, target: Path) -> Result[None, str]:
-    try:
-        with requests.get(url, timeout=120, stream=True) as response, target.open("wb") as out:
-            response.raise_for_status()
-            for chunk in response.iter_content(chunk_size=1 << 20):
-                _ = out.write(chunk)
-    except (requests.RequestException, OSError) as error:
-        target.unlink(missing_ok=True)
-        return Failure(f"{type(error).__name__}: {error}")
-    return Success(None)
-
-
-def _run_binary(argv: Sequence[str]) -> Ran:
-    done = subprocess.run(  # noqa: S603  # Internal arguments.
-        argv, capture_output=True, text=True, check=False, env=inherited_with(NO_OTHER_ENDPOINT)
-    )
-    return Ran(done.returncode, (done.stderr or done.stdout).strip())
-
-
 def _stderr(message: str) -> None:
     _ = sys.stderr.write(f"{message}\n")
     _ = sys.stderr.flush()
@@ -108,22 +86,20 @@ class Dependencies:
     launchd: bool = field(default_factory=lambda: sys.platform == "darwin")
     uid: int = field(default_factory=os.getuid)
     launchctl: Callable[[Sequence[str]], Ran] = field(
-        default=lambda argv: _run_binary([LAUNCHCTL, *argv])
+        default=lambda argv: system.run_binary([LAUNCHCTL, *argv])
     )
-    run_binary: Callable[[Sequence[str]], Ran] = field(default=_run_binary)
+    run_binary: Callable[[Sequence[str]], Ran] = field(default=system.run_binary)
     become: Callable[[Sequence[str]], None] = field(
         default=lambda argv: os.execve(  # noqa: S606  # Internal arguments.
             argv[0], [*argv], inherited_with(NO_OTHER_ENDPOINT)
         )
     )
     """Turn this process into the command, so the signals of a service manager reach it."""
-    download: Callable[[str, Path], Result[None, str]] = field(default=_download)
+    download: Callable[[str, Path], Result[None, str]] = field(default=system.download)
     bucket: Callable[[StorageAccess, Bucket], ObjectBucket] = field(
         default=lambda access, name: bucket_operations(connect(access), name)
     )
-    query: Callable[[Path, str], Result[bytes, str]] = field(
-        default=lambda path, route: _get(path, route)
-    )
+    query: Callable[[Path, str], Result[bytes, str]] = field(default=system.get)
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     sleep: Callable[[float], None] = field(default=time.sleep)
     archive: Archive | None = field(
@@ -278,27 +254,12 @@ def ensure_binary(deps: Dependencies) -> Result[Path, ReplicaError]:
         if actual != deps.archive.sha256:
             return Failure(ChecksumMismatch(deps.archive.sha256, actual))
         staged = Path(work) / "litestream"
-        unpacked = _unpack_binary(archive, staged)
+        unpacked = system.unpack_binary(archive, staged)
         if isinstance(unpacked, Failure):
             return unpacked
         staged.chmod(0o755)
         _ = staged.replace(binary)
     return Success(binary)
-
-
-def _unpack_binary(archive: Path, target: Path) -> Result[Path, ReplicaError]:
-    """Read the one member by name, so no path inside the archive decides where bytes land."""
-    try:
-        with tarfile.open(archive, "r:gz") as bundle:
-            member = bundle.extractfile("litestream")
-            if member is None:
-                return Failure(DownloadFailed(str(archive), "the litestream member is not a file"))
-            with member, target.open("wb") as out:
-                while chunk := member.read(1 << 20):
-                    _ = out.write(chunk)
-    except (tarfile.TarError, KeyError) as error:
-        return Failure(DownloadFailed(str(archive), f"{type(error).__name__}: {error}"))
-    return Success(target)
 
 
 def read_pointer(
@@ -458,26 +419,6 @@ def forget(deps: Dependencies) -> None:
 def _delete_agent_files(runtime: Runtime) -> None:
     runtime.plist.unlink(missing_ok=True)
     runtime.config.unlink(missing_ok=True)
-
-
-def _get(path: Path, route: str) -> Result[bytes, str]:
-    """One HTTP/1.0 GET over the control socket. The server closes the connection after the
-    reply, so reading to EOF collects all of it."""
-    try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-            client.settimeout(2)
-            client.connect(str(path))
-            client.sendall(f"GET {route} HTTP/1.0\r\nHost: litestream\r\n\r\n".encode())
-            chunks: list[bytes] = []
-            while chunk := client.recv(65536):
-                chunks.append(chunk)
-    except OSError as error:
-        return Failure(f"{type(error).__name__}: {error}")
-    head, _, body = b"".join(chunks).partition(b"\r\n\r\n")
-    status = head.split(b"\r\n", 1)[0].decode(errors="replace")
-    if status.split(" ")[1:2] != ["200"]:
-        return Failure(f"control socket answered {status!r}")
-    return Success(body)
 
 
 def restore(
