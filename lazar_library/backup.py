@@ -180,6 +180,11 @@ def _span(seconds: float) -> str:
 
 def restore(deps: Dependencies, request: RestoreRequest) -> int:
     """Verify a copy and write it. A request's `target` defaults to the store."""
+    if request.path is not None:
+        named = parse_path(request.path, path_prefix=deps.replication.settings.path_prefix)
+        if isinstance(named, Failure):
+            deps.log(f"Error: {describe_replica(named.failure())}.")
+            return 1
     live = deps.replication.store
     target = request.target or deps.data_dir / deps.replication.settings.db_file
     if target.resolve() != live.resolve():

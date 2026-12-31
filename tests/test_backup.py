@@ -346,6 +346,23 @@ def test_a_restore_refused_after_the_agent_stopped_resumes_replication(
     assert world.pointer() == [FIRST_PATH, str(live)]
 
 
+@pytest.mark.parametrize("path", ["", "snapshots/x", f"{PREFIX}latest", f"{FIRST_PATH}/../x"])
+def test_a_malformed_path_is_refused_before_anything_is_created(
+    world: World, tmp_path: Path, *, path: str
+) -> None:
+    """Bug: the folder for the restored file was made before the path was read."""
+    run = Terminal(world)
+    folder = tmp_path / "new folder"
+
+    assert run("restore", path=path, target=folder / DB_FILE) == 1
+    assert "is not a replica path" in run.text
+    assert run("restore", path=path, replace=True) == 1
+    assert "is not a replica path" in run.text
+
+    assert not folder.exists()
+    assert not world.deps.runtime.root.exists()
+
+
 def test_a_restore_into_the_store_waits_for_the_foreground_command_to_stop(
     world: World, tmp_path: Path
 ) -> None:
