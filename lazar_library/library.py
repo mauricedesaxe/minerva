@@ -1,4 +1,4 @@
-"""What a host registers: its note kinds, collections, Git files, schema and namespace."""
+"""What a host registers: its note kinds and fields, collections, Git files, schema and namespace."""
 
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from lazar_library.collections import Collection, note_collection
 from lazar_library.git_files import GitHome
-from lazar_library.metadata import NOTE_KINDS, NoteKinds
+from lazar_library.metadata import NOTE_KINDS, NoteFields, NoteKinds
 from lazar_library.search import Catalog, no_repeats
 from lazar_library.store import DB_FILE, open_session
 from lazar_library.store_records_models import Record
@@ -19,6 +19,9 @@ from lazar_library.store_schema import BASELINE, Schema
 @dataclass(frozen=True)
 class Library:
     kinds: NoteKinds = NOTE_KINDS
+    note_fields: NoteFields = field(default_factory=NoteFields)
+    """The projects a note may name and the fields every note needs. Notes saved before a field
+    was required keep their versions; their next edit needs it."""
     extra: tuple[Collection, ...] = ()
     """Collections besides notes, which every library has."""
     git: GitHome = field(default_factory=GitHome)
@@ -38,12 +41,14 @@ class Library:
 
     @property
     def collections(self) -> tuple[Collection, ...]:
-        return (note_collection(self.kinds), *self.extra)
+        return (note_collection(self.kinds, self.note_fields), *self.extra)
 
     @property
     def catalog(self) -> Catalog:
         searchable = frozenset(item.name for item in self.collections if item.searchable)
-        return Catalog(searchable, self.git, self.kinds, self.repeats)
+        return Catalog(
+            searchable, self.git, self.kinds, self.repeats, self.note_fields.projects or ()
+        )
 
     @contextmanager
     def session(self, data_dir: Path) -> Generator[Session]:

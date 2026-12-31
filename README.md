@@ -141,7 +141,7 @@ Ask in plain English. Small words such as "in" and "the" are left out when a sea
 
 Results are JSON. A failure is one line on stderr, with exit code 1.
 
-A note's key starts with its kind: `research`, `feedback`, `idea` or `progress_log`. Its `status` is `draft`, `accepted`, `superseded` or `retired`. A search leaves out progress logs and superseded notes unless you ask for that kind or status.
+A note's key starts with its kind: `research`, `feedback`, `idea` or `progress_log`. Its `status` is `draft`, `accepted`, `superseded` or `retired`. A note needs only its kind, unless your own program [requires more](#require-a-project-status-and-date). A search leaves out progress logs and superseded notes unless you ask for that kind or status.
 
 ### Settings
 
@@ -194,7 +194,7 @@ from lazar_library.cli import main
 from lazar_library.collections import Collection
 from lazar_library.git_files import GitHome, GitPaths, GitProject
 from lazar_library.library import Library
-from lazar_library.metadata import GitKind, NoteKinds
+from lazar_library.metadata import GitKind, NoteFields, NoteKinds
 
 
 class Recipe(BaseModel):
@@ -204,6 +204,10 @@ class Recipe(BaseModel):
 
 LIBRARY = Library(
     kinds=NoteKinds(names=("tasting", "supplier")),
+    note_fields=NoteFields(
+        projects=("teahouse", "shared"),
+        required=frozenset({"project", "status", "effective_on"}),
+    ),
     extra=(Collection("recipe", r"^[a-z0-9-]+$", "Something to cook", Recipe),),
     namespace="teahouse",
     git=GitHome(
@@ -226,6 +230,12 @@ if __name__ == "__main__":
 The `git` setting is optional. With it, a search also covers Markdown files committed to your Git repositories, here each file under `decisions`. The library never copies them into your store. A `local` search keeps [an index of their words](#three-ways-to-search) beside it.
 
 To use the library from your own code, open `LIBRARY.session(data_dir)`. Then use `saving.put_record`, `store_records.get`, `search.search`, `local_search.search_local` and `runs.index_all`. Every write runs inside `store.write(session)`. Save and delete notes through the library, or in a migration: a `local` search does not see an edit made to its tables any other way.
+
+### Require a project, status and date
+
+`note_fields` is optional. Here every note must give `data.project`, `data.status` and `data.effective_on`, the day it holds from, and its project must be `teahouse` or `shared`. A save that lacks one, or names another project in `data.project` or a `project:` tag, is refused with `invalid_data` or `refused`, and nothing is written. Leave out `projects` to take any project name, and name in `required` only the fields you want.
+
+A [served](#share-it-with-other-computers-and-people) library names these rules in its `save` tool, so agents see them before they save. Notes saved before you required a field keep their versions, and their next edit needs it. A search for a registered project works before any note names it.
 
 ### Add your own tables
 

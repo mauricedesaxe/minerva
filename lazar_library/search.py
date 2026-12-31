@@ -91,6 +91,8 @@ class Catalog:
     kinds: NoteKinds = NOTE_KINDS
     repeats: Callable[[Sequence[Record]], Mapping[int, int]] = no_repeats
     """Among these records, each one that only repeats another, and that other one's id."""
+    projects: Group[str] = ()
+    """The projects the host registered, known before any note names them."""
 
 
 @dataclass(frozen=True)
@@ -198,7 +200,10 @@ def refusal(session: Session, catalog: Catalog, *, filters: SearchFilters) -> Se
         )
     if filters.kind is not None and filters.kind not in {*catalog.kinds.names, *GitKind}:
         return SearchFailure(SearchProblem.UNKNOWN_KIND, f"There is no kind {filters.kind!r}.")
-    if project is None or project in {item.name for item in catalog.git.projects}:
+    if project is None or project in {
+        *catalog.projects,
+        *(item.name for item in catalog.git.projects),
+    }:
         return None
     tag = f"{PROJECT_TAG}{project}"
     if session.scalar(select(RecordTag.record_id).where(RecordTag.tag == tag).limit(1)) is None:
