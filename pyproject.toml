@@ -1,6 +1,6 @@
 [project]
 name = "lazar-library"
-version = "0.3.1"
+version = "0.4.0"
 description = "Versioned notes and records in one SQLite file, found by word with SQLite, or by meaning with Gemini embeddings and TurboPuffer."
 readme = "README.md"
 license = "LicenseRef-MITNC-1.0"
@@ -16,6 +16,9 @@ dependencies = [
     "sqlalchemy==2.0.54",
     "turbopuffer==2.11.0",
 ]
+
+[project.optional-dependencies]
+serve = ["fastmcp==4.2.11"]
 
 [project.scripts]
 lazar-library = "lazar_library.cli:main"
@@ -53,6 +56,8 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM102", "SIM300", "RET504", "S110", "S113", "S311", "S603", "S606", "RUF005", "RUF007", "RUF100"]
 ignore = ["E501", "UP040"]
+# Not checked here, but by stricter linters that read the same reasons.
+external = ["BLE001"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

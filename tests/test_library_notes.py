@@ -89,7 +89,7 @@ def test_a_receipt_names_the_version_and_still_replays_the_saved_record(session:
     ).unwrap()
     edited = _note("feedback:menu", text="They now want it printed.")
     _ = put_record(session, edited, collections=LIBRARY.collections, request_key="second").unwrap()
-    receipt = session.get(StoreRequest, "first")
+    receipt = session.get(StoreRequest, ("local", "first"))
     assert receipt is not None
     assert json.loads(receipt.outcome) == {"id": saved["id"], "version": 1}
     assert (

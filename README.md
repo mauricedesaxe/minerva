@@ -10,6 +10,7 @@ You can search by word for free, with no account. With a Gemini and a TurboPuffe
 - **Anything worth keeping.** Ideas, research, feedback, logs, or [kinds of your own](#add-your-own-kinds-and-collections).
 - **Safe to retry.** Sending the same save twice changes nothing, and an edit can refuse to overwrite a version you have not seen.
 - **Honest answers.** A search says which results the index has not caught up with, and names what it could not match.
+- **Alone or shared.** It is a tool for one person by default. [Serve it](#share-it-with-other-computers-and-people) and your other computers, your team and your agents use the same library over MCP.
 - **Yours to extend.** Add your own note kinds, collections and tables.
 
 ## What you need
@@ -21,14 +22,14 @@ That is enough to save, read, list and search by word. To search by meaning, you
 - A [Gemini API key](https://ai.google.dev/gemini-api/docs/api-key). Embedding costs $0.15 per million tokens. On the free tier, Google may use what you send to improve its products.
 - A [TurboPuffer account](https://turbopuffer.com/pricing). Its smallest plan has a monthly minimum of $16.
 
-To [back it up](#back-it-up), you need a bucket in any storage that speaks S3.
+To share it, install the `serve` extra. To [back it up](#back-it-up), you need a bucket in any storage that speaks S3.
 
 Prices are as of December 2026. `index` and a search by meaning send text to both services. `search --mode local` sends nothing anywhere.
 
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.3.1
+uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.4.0
 mkdir -p ~/library
 export LAZAR_LIBRARY_DATA_DIR=~/library
 ```
@@ -112,6 +113,8 @@ A `local` search never uses that index, so everything it finds is `current`.
 | `list COLLECTION` | Pages by key. Narrow with `--tag`, `--since` and `--until`. |
 | `search QUERY` | Finds records and Git files. Narrow with `--project`, `--kind`, `--status`, `--tag`, `--author`, `--since` and `--until`. `--mode` picks the search, as below. |
 | `index` | Sends what changed to the index. `--rebuild` sends every record again, as after a restore. |
+| `serve` | Shares the store over MCP. [More below](#share-it-with-other-computers-and-people). |
+| `access add NAME`, `access list`, `access remove NAME` | Says who may call the server. |
 | `backup run` | Copies the store to S3 storage until you stop it. On macOS, `backup install` does it in the background. |
 | `backup status` | Names the last upload, and fails when it is late or new saves are not copied. |
 | `backup restore` | Rebuilds the store or, with `--target`, another file. [More below](#back-it-up). |
@@ -158,6 +161,25 @@ The command reads its settings from environment variables. Each part needs only 
 | `LAZAR_LIBRARY_BACKUP_LABEL` | The name of the macOS job. `lazar-library.backup` by default. |
 
 A second store on one computer needs a backup folder of its own and, on macOS, a label of its own.
+
+## Share it with other computers and people
+
+One computer keeps the file and serves it over [MCP](https://modelcontextprotocol.io). Every other computer, person and agent uses it from there.
+
+```sh
+uv tool install "lazar-library[serve] @ git+https://github.com/mauricedesaxe/lazar-library@v0.4.0"
+lazar-library access add ada
+lazar-library access add research-bot --agent
+lazar-library serve
+```
+
+`access add` prints a token once. Only a hash of it is kept, so nobody can look it up later.
+
+The server listens at `http://127.0.0.1:8000/mcp`, which only this computer can reach.
+
+**Everyone with a token can read everything and save to every collection.** There are no permissions yet, so give a token only to someone who may see it all.
+
+[Sharing the library](docs/serving.md) shows how to reach it from another computer, remove someone, limit what it costs, read Git files and keep it running.
 
 ## Add your own kinds and collections
 
@@ -211,6 +233,9 @@ Your tables can share the file. Give `Library` a `Schema` that names your [Alemb
 
 - `env.py` imports `run_revisions` from `lazar_library.migrations.runner` and calls it.
 - Your first revision runs `op.execute` on each statement in `lazar_library.library_tables.LIBRARY_TABLES`, then creates your tables.
+- A later revision runs each statement in `CALLERS`, from the same module. It adds who made each save.
+
+Before you move an app from 0.3 to 0.4.0, add that revision and name it as your newest. The key of `requests` is now `caller` and `request_key` together.
 
 [`tests/host_migrations`](tests/host_migrations) is a working example. The library refuses a store whose schema it does not know, so it never changes another program's file.
 
@@ -317,7 +342,7 @@ To hear when uploads stop, give `Library` an `after_write` that calls `replica_h
 ## Work on it
 
 ```sh
-uv sync --locked
+uv sync --locked --all-extras
 tools/check.sh
 ```
 

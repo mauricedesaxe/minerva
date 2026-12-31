@@ -6,53 +6,35 @@ A host gives its own command the same verbs with `main(library=its_library)`.
 import argparse
 import json
 import sys
-from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING, ClassVar, Protocol, override
+from typing import TYPE_CHECKING, ClassVar, override
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from returns.result import Failure, Result, Success
-from sqlalchemy.orm import Session
-from turbopuffer import Turbopuffer
 
 from lazar_library import store
+from lazar_library.answering import answer, problems
 from lazar_library.backup_input import BackupInput
-from lazar_library.environment import Settings, read_backup_settings, read_settings, usable_key
+from lazar_library.environment import Settings, read_backup_settings, read_settings
 from lazar_library.filters import SearchFilters
-from lazar_library.gemini import GeminiClient
 from lazar_library.library import Library
-from lazar_library.local_search import search_local
-from lazar_library.namespace import NamespaceService
+from lazar_library.namespace import ContentNamespace
+from lazar_library.providers import PROVIDERS, Providers, connect
 from lazar_library.runs import embed_query, index_all, index_lock
 from lazar_library.saving import put_record
-from lazar_library.search import Answer, GitHit, RecordHit, SearchMode, Waiting, search
-from lazar_library.store_records import RecordInput, RecordRef, get, list_records, resolve
-from lazar_library.vectors import SearchIndex
+from lazar_library.search import SearchMode
+from lazar_library.serving import command as serving
+from lazar_library.serving.callers import CallerName
+from lazar_library.serving.options import ServeOptions
+from lazar_library.store_records import RecordInput, get, list_records
 
 if TYPE_CHECKING:
     from lazar_library.backup import Dependencies as BackupDependencies
 
 type _Wired = Result[BackupDependencies, str]
 """Lazy, so that only a backup command imports the S3 client."""
-
-_UNMATCHED_NAMED = 20
-
-
-@dataclass(frozen=True)
-class Providers:
-    """How the command reaches the two services, injectable so a test opens no connection."""
-
-    gemini: Callable[[str], GeminiClient]
-    turbopuffer: "TurbopufferClient"
-
-
-class TurbopufferClient(Protocol):
-    def __call__(self, *, api_key: str, region: str) -> NamespaceService: ...
-
-
-PROVIDERS = Providers(gemini=GeminiClient, turbopuffer=Turbopuffer)
 
 
 @dataclass(frozen=True)
@@ -80,7 +62,7 @@ class Put(Verb):
         try:
             value = RecordInput.model_validate_json(sys.stdin.buffer.read())
         except ValidationError as error:
-            return Failure(f"the record on stdin is invalid: {_problems(error)}")
+            return Failure(f"the record on stdin is invalid: {problems(error)}")
         with host.library.session(host.settings.data_dir) as session:
             saved = put_record(
                 session,
@@ -141,42 +123,33 @@ class Search(SearchFilters, Verb):
 
     @override
     def run(self, host: Host) -> Result[object, str]:
-        if self.mode is SearchMode.LOCAL:
-            return self._run_local(host)
-        connected = _target(host, embeds=self.mode is SearchMode.SEMANTIC)
-        if isinstance(connected, Failure):
-            return connected
-        target = connected.unwrap()
+        index: ContentNamespace | None = None
         vector: list[float] | None = None
-        if self.mode is SearchMode.SEMANTIC:
-            embedded = embed_query(target, self.query, max_usd=self.max_usd)
-            if isinstance(embedded, Failure):
-                return Failure(str(embedded.failure()))
-            vector = embedded.unwrap().values
-        with host.library.session(host.settings.data_dir) as session:
-            found = search(
-                session,
-                target.namespace,
-                catalog=host.library.catalog,
-                text=self.query,
-                top_k=self.top_k,
-                vector=vector,
-                filters=self,
+        if self.mode is not SearchMode.LOCAL:
+            connected = connect(
+                host.providers,
+                host.settings,
+                namespace=host.library.namespace,
+                embeds=self.mode is SearchMode.SEMANTIC,
             )
-            if isinstance(found, Failure):
-                return Failure(str(found.failure()))
-            return Success(_render(session, found.unwrap()))
-
-    def _run_local(self, host: Host) -> Result[object, str]:
-        with host.library.session(host.settings.data_dir) as session:
-            found = search_local(
-                session,
-                catalog=host.library.catalog,
-                text=self.query,
-                top_k=self.top_k,
-                filters=self,
-            )
-            return found.map(lambda answer: _render(session, answer)).alt(str)
+            if isinstance(connected, Failure):
+                return connected
+            target = connected.unwrap()
+            index = target.namespace
+            if self.mode is SearchMode.SEMANTIC:
+                embedded = embed_query(target, self.query, max_usd=self.max_usd)
+                if isinstance(embedded, Failure):
+                    return Failure(str(embedded.failure()))
+                vector = embedded.unwrap().values
+        return answer(
+            host.library,
+            host.settings.data_dir,
+            index=index,
+            vector=vector,
+            text=self.query,
+            top_k=self.top_k,
+            filters=self,
+        ).alt(str)
 
 
 class Index(Verb):
@@ -185,7 +158,9 @@ class Index(Verb):
 
     @override
     def run(self, host: Host) -> Result[object, str]:
-        connected = _target(host, embeds=True)
+        connected = connect(
+            host.providers, host.settings, namespace=host.library.namespace, embeds=True
+        )
         if isinstance(connected, Failure):
             return connected
         data_dir = host.settings.data_dir
@@ -248,6 +223,38 @@ class BackupRun(Verb):
         return Failure(_one_line(refused))
 
 
+class Serve(ServeOptions, Verb):
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        return serving.serve(host.library, host.settings, providers=host.providers, options=self)
+
+
+class AccessAdd(Verb):
+    name: CallerName
+    agent: bool = False
+    new_token: bool = False
+
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        return serving.add(
+            host.library, host.settings, name=self.name, agent=self.agent, new_token=self.new_token
+        )
+
+
+class AccessList(Verb):
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        return serving.list_callers(host.library, host.settings)
+
+
+class AccessRemove(Verb):
+    name: CallerName
+
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        return serving.remove(host.library, host.settings, name=self.name)
+
+
 def _backup(host: Host, *, needs_store: bool) -> _Wired:
     from lazar_library.backup_cli import command_dependencies
 
@@ -274,6 +281,10 @@ VERBS: dict[str, type[Verb]] = {
     "index": Index,
     "backup": Backup,
     "backup run": BackupRun,
+    "serve": Serve,
+    "access add": AccessAdd,
+    "access list": AccessList,
+    "access remove": AccessRemove,
 }
 
 
@@ -288,7 +299,7 @@ def main(
     try:
         asked = verb.model_validate(given)
     except ValidationError as error:
-        return _refuse(_problems(error))
+        return _refuse(problems(error))
     settings = read_settings()
     if isinstance(settings, Failure):
         return _refuse(settings.failure())
@@ -299,6 +310,8 @@ def main(
 def _answer(result: Result[object, str]) -> int:
     if isinstance(result, Failure):
         return _refuse(result.failure())
+    if result.unwrap() is None:
+        return 0
     _ = sys.stdout.write(f"{json.dumps(result.unwrap(), ensure_ascii=False, indent=2)}\n")
     return 0
 
@@ -306,87 +319,6 @@ def _answer(result: Result[object, str]) -> int:
 def _refuse(message: str) -> int:
     _ = sys.stderr.write(f"Error: {' '.join(message.split())}\n")
     return 1
-
-
-def _problems(error: ValidationError) -> str:
-    """Each problem by field. Pydantic's own text would repeat the values it refused."""
-    return "; ".join(
-        f"{'.'.join(str(part) for part in item['loc']) or 'the input'}: {item['msg']}"
-        for item in error.errors()
-    )
-
-
-def _target(host: Host, *, embeds: bool) -> Result[SearchIndex, str]:
-    """Only a run that embeds needs Gemini's key, so no other one looks at it."""
-    given, name = host.settings, host.library.namespace or host.settings.namespace
-    keys = {"TURBOPUFFER_API_KEY": given.turbopuffer_api_key}
-    if embeds:
-        keys["GEMINI_API_KEY"] = given.gemini_api_key
-    region = given.turbopuffer_region
-    needed = {"LAZAR_LIBRARY_NAMESPACE": name, "TURBOPUFFER_REGION": region, **keys}
-    missing = [variable for variable, value in needed.items() if value is None]
-    if missing or not (name and region):
-        return Failure(
-            f"index_unconfigured: set {', '.join(missing)}. `search --mode local` needs none of them"
-        )
-    checked = {variable: usable_key(variable, value or "") for variable, value in keys.items()}
-    refused = [key.failure() for key in checked.values() if isinstance(key, Failure)]
-    if refused:
-        return Failure("; ".join(refused))
-    service = host.providers.turbopuffer(
-        region=region, api_key=checked["TURBOPUFFER_API_KEY"].unwrap()
-    )
-    gemini = host.providers.gemini(checked["GEMINI_API_KEY"].unwrap() if embeds else "")
-    return Success(SearchIndex(service.namespace(name), gemini))
-
-
-def _render(session: Session, answer: Answer) -> dict[str, object]:
-    return {
-        "mode": str(answer.mode),
-        "hits": [_hit(session, hit) for hit in answer.hits],
-        "searched": {
-            "library": _waiting(answer.records),
-            "git": {
-                name: {
-                    "commit": project.commit,
-                    "unavailable": project.unavailable,
-                    **_waiting(project.waiting),
-                }
-                for name, project in answer.git.items()
-            },
-        },
-    }
-
-
-def _hit(session: Session, hit: RecordHit | GitHit) -> dict[str, object]:
-    shared = {"score": hit.score, "index_state": str(hit.state)}
-    if isinstance(hit, GitHit):
-        pointer = hit.pointer
-        return {
-            "home": "git",
-            "pointer": {
-                "repo": pointer.repo,
-                "path": pointer.path,
-                "heading": pointer.heading,
-                "title": pointer.title,
-                "git_sha": pointer.git_sha,
-            },
-            **shared,
-        }
-    return {
-        "home": "library",
-        "record": resolve(session, RecordRef(id=hit.record_id, version=hit.version)),
-        "section": hit.section,
-        **shared,
-    }
-
-
-def _waiting(waiting: Waiting) -> dict[str, object]:
-    return {
-        "pending": waiting.total,
-        "pending_unmatched": len(waiting.unmatched),
-        "pending_unmatched_names": list(waiting.unmatched[:_UNMATCHED_NAMED]),
-    }
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -437,7 +369,42 @@ def _parser() -> argparse.ArgumentParser:
         "--rebuild", action="store_true", help="send every record again, as after a restore"
     )
     _add_backup(verbs.add_parser("backup", help="copy the store to S3 storage, and restore it"))
+    _add_serve(verb("serve", "share the store over MCP with other computers, people and agents"))
+    _add_access(verbs.add_parser("access", help="say who may call the server"))
     return parser
+
+
+def _add_serve(parser: argparse.ArgumentParser) -> None:
+    _ = parser.add_argument("--host", help="the address to listen on; 127.0.0.1 by default")
+    _ = parser.add_argument("--port", help="8000 by default")
+    _ = parser.add_argument(
+        "--stdio", action="store_true", help="talk to the one program that started it"
+    )
+    _ = parser.add_argument(
+        "--max-usd-per-day", help="the most it may pay Gemini in a day (UTC); 1.00 by default"
+    )
+    _ = parser.add_argument(
+        "--fetch-minutes", help="how often it fetches the Git clones; 5 by default, 0 for never"
+    )
+
+
+def _add_access(parser: argparse.ArgumentParser) -> None:
+    operations = parser.add_subparsers(metavar="operation", required=True)
+
+    def operation(name: str, about: str) -> argparse.ArgumentParser:
+        added = operations.add_parser(name, help=about, argument_default=argparse.SUPPRESS)
+        added.set_defaults(command=f"access {name}")
+        return added
+
+    adding = operation("add", "give a person or an agent a token, shown once")
+    _ = adding.add_argument("name", help="lowercase, such as ada or ada.laptop")
+    _ = adding.add_argument("--agent", action="store_true", help="it is an agent, not a person")
+    _ = adding.add_argument(
+        "--new-token", action="store_true", help="replace the token of the same person or agent"
+    )
+    _ = operation("list", "show everyone who was given a token")
+    removing = operation("remove", "refuse someone from their next call on, for good")
+    _ = removing.add_argument("name")
 
 
 def _add_backup(parser: argparse.ArgumentParser) -> None:

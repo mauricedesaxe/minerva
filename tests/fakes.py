@@ -6,6 +6,7 @@ unit spans a network call.
 
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
+from threading import local
 from typing import TypeGuard
 from weakref import WeakSet
 
@@ -30,18 +31,25 @@ from lazar_library.store import write_unit_open
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-_SESSIONS: WeakSet[Session] = WeakSet()
+class _Begun(local):
+    """The Sessions of one thread. A server saves in one while it calls a provider in another."""
+
+    def __init__(self) -> None:
+        self.sessions: WeakSet[Session] = WeakSet()
 
 
-event.listen(Session, "after_begin", lambda session, *_: _SESSIONS.add(session))
+_BEGUN = _Begun()
+
+
+event.listen(Session, "after_begin", lambda session, *_: _BEGUN.sessions.add(session))
 
 
 def assert_no_write_unit() -> None:
-    """Fail when any open Session holds a write unit. A unit always begins its Session first, so
-    `after_begin` has seen every Session that could hold one."""
+    """Fail when an open Session of this thread holds a write unit. A unit always begins its Session
+    first, so `after_begin` has seen every Session that could hold one."""
     spanning = [
         session
-        for session in list(_SESSIONS)
+        for session in list(_BEGUN.sessions)
         if isinstance(session.bind, Connection)
         and not session.bind.closed
         and write_unit_open(session)

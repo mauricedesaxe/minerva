@@ -84,7 +84,15 @@ class IndexRun:
 @contextmanager
 def index_lock(data_dir: Path, db_file: str) -> Generator[bool]:
     """Whether this process may index. Two runs at once would pay twice for the same text."""
-    with (data_dir / f"{db_file}.index.lock").open("a") as lock:
+    path = data_dir / f"{db_file}.index.lock"
+    with held_alone(path) as held:
+        yield held
+
+
+@contextmanager
+def held_alone(path: Path) -> Generator[bool]:
+    """Whether no other process, and nothing else in this one, holds the lock on `path`."""
+    with path.open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -100,16 +108,17 @@ def index_all(
     library: Library,
     max_usd: Decimal,
     rebuild: bool = False,
+    run: IndexRun | None = None,
 ) -> IndexRun:
     """Index batch after batch of records, then the declared Git files with what the cap leaves.
-    The caller holds `index_lock`.
+    The caller holds `index_lock`. A `run` given here still says what was done if this raises.
 
     The store remembers which records it sent, which says nothing about an index that is gone or
     one that ran ahead of a restored store. A missing index is refilled unasked; `rebuild` is for
     the other case, which nothing here can detect. A reset that broke off is finished by the next
     run, asked for or not, unless the store holds no record to carry the mark. Git files need neither, as the index itself is
     their record."""
-    run = IndexRun()
+    run = run or IndexRun()
     searchable = library.catalog.searchable
     asked = rebuild or _is_missing(target.namespace)
     if asked:

@@ -118,6 +118,15 @@ class GitText(GitFacts):
     sections: tuple[Section, ...]
 
 
+class Fetched(NamedTuple):
+    """When a server that keeps clones last fetched one. Nothing here fetches."""
+
+    at: str | None = None
+    """When the last fetch that worked began, so the clone is at least as new as that."""
+    failed_at: str | None = None
+    """When the newest fetch began, if it failed. None once one works again."""
+
+
 class LastChange(NamedTuple):
     git_sha: str
     day: date
@@ -127,11 +136,11 @@ def open_checkout(home: GitHome, project: GitProject) -> Result[Checkout, Checko
     folder = home.root / project.folder
     if not folder.is_dir():
         return Failure(CheckoutUnavailable(f"No checkout of {project.name} on this computer."))
-    head = _git(folder, "rev-parse", "--verify", "--quiet", f"{project.ref}^{{commit}}")
+    head = run_git(folder, "rev-parse", "--verify", "--quiet", f"{project.ref}^{{commit}}")
     if isinstance(head, Failure):
         return Failure(CheckoutUnavailable(f"{project.name} has no {project.ref}."))
     commit = head.unwrap().decode().strip()
-    return _git(folder, "ls-tree", "-r", "-z", commit).map(
+    return run_git(folder, "ls-tree", "-r", "-z", commit).map(
         lambda listing: Checkout(project, folder, commit, dict(_declared(project, listing)))
     )
 
@@ -147,7 +156,7 @@ def _declared(project: GitProject, listing: bytes) -> Iterator[tuple[str, GitFil
 
 
 def read_text(checkout: Checkout, file: GitFile) -> Result[GitText, CheckoutUnavailable]:
-    return _git(checkout.folder, "cat-file", "blob", file.blob).map(
+    return run_git(checkout.folder, "cat-file", "blob", file.blob).map(
         lambda blob: _parse(file, blob.decode("utf-8", "replace"))
     )
 
@@ -168,7 +177,7 @@ def last_change(checkout: Checkout, path: str) -> Result[LastChange, CheckoutUna
     """The last commit that changed a file. Git walks history for it, which is far slower than
     reading the file, so an index run asks only for a file it is about to send, and a search only
     when a date filter has to judge a waiting file that states no day itself."""
-    last = _git(checkout.folder, "log", "-1", "--format=%H %cI", checkout.commit, "--", path)
+    last = run_git(checkout.folder, "log", "-1", "--format=%H %cI", checkout.commit, "--", path)
     if isinstance(last, Failure):
         return last
     git_sha, _, committed = last.unwrap().decode().strip().partition(" ")
@@ -181,7 +190,7 @@ def replacements(checkout: Checkout) -> Result[str, CheckoutUnavailable]:
     """What `git replace` swaps in this repository, or "". Git then gives another content for the
     same id, so only the two together say what a file holds."""
     named = "--format=%(refname) %(objectname)"
-    return _git(checkout.folder, "for-each-ref", named, "refs/replace/").map(
+    return run_git(checkout.folder, "for-each-ref", named, "refs/replace/").map(
         lambda listing: listing.decode().strip()
     )
 
@@ -189,7 +198,7 @@ def replacements(checkout: Checkout) -> Result[str, CheckoutUnavailable]:
 def cut_history(checkout: Checkout) -> Result[str, CheckoutUnavailable]:
     """Where a shallow clone or a graft ends history early, or "". Deepening a clone changes a
     file's last change while the commit stays the same."""
-    places = _git(
+    places = run_git(
         checkout.folder, "rev-parse", "--git-path", "shallow", "--git-path", "info/grafts"
     )
     return places.map(
@@ -251,14 +260,20 @@ def _fitting(title: str, heading: str, *, body: str) -> Sequence[str]:
         budget = budget // 2
 
 
-def _git(folder: Path, *arguments: str) -> Result[bytes, CheckoutUnavailable]:
-    """`GIT_*` variables of a caller, such as a hook's, would point Git at another repository."""
+def run_git(
+    folder: Path, *arguments: str, seconds: int = GIT_SECONDS
+) -> Result[bytes, CheckoutUnavailable]:
+    """`GIT_*` variables of a caller, such as a hook's, would point Git at another repository. A
+    server's stdin carries its protocol, and its terminal has nobody to answer an SSH question, so
+    Git gets neither."""
     try:
         done = subprocess.run(  # noqa: S603  # Fixed subcommands; paths come from declared projects.
             [_GIT, "-C", str(folder), *arguments],
             capture_output=True,
             check=False,
-            timeout=GIT_SECONDS,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+            timeout=seconds,
             env=git_environment(),
         )
     except (OSError, subprocess.TimeoutExpired) as error:

@@ -50,7 +50,7 @@ def test_a_receipt_keeps_the_digest_of_its_arguments(tmp_path: Path) -> None:
         _ = put_record(
             store.session, value, collections=Library().collections, request_key="one"
         ).unwrap()
-        receipt = store.session.get(StoreRequest, "one")
+        receipt = store.session.get(StoreRequest, ("local", "one"))
         assert receipt is not None
         assert receipt.argument_digest == DIGEST
 

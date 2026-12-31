@@ -47,6 +47,8 @@ class RecordRef(BaseModel):
     """The tags that write saved, only where a host later changed them without a new version."""
 
 
+LOCAL = "local"
+"""The caller of a save made on the store's own computer, by its command or a program."""
 _REFERENCE = "$record"
 
 
@@ -83,7 +85,13 @@ def _snapshot(session: Session, row: Record) -> dict[str, JsonValue]:
         "created_at": row.created_at,
         "updated_at": row.updated_at,
         "deleted_at": row.deleted_at,
+        "saved_by": row.saved_by,
     }
+
+
+def _saved_version(saved: RecordVersion) -> dict[str, JsonValue]:
+    """Versions kept before 0.4.0 do not say who saved them."""
+    return {"saved_by": None} | TypeAdapter(dict[str, JsonValue]).validate_json(saved.snapshot)
 
 
 def put(
@@ -93,8 +101,10 @@ def put(
     request_key: str,
     expected_version: int | None = None,
     request_value: RecordInput | None = None,
+    caller: str = LOCAL,
 ) -> Result[dict[str, JsonValue], RecordFailure]:
-    """Save a validated record and retain the original result for idempotent retries."""
+    """Save a validated record and retain the original result for idempotent retries. A request key
+    is the caller's own: the same one from somebody else is a different request."""
     args = {
         "operation": "put",
         "record": (request_value or value).model_dump(mode="json"),
@@ -102,7 +112,7 @@ def put(
     }
     digest = hashlib.sha256(_JSON.encode(args).encode()).hexdigest()
     with write(session):
-        request = session.get(StoreRequest, request_key)
+        request = session.get(StoreRequest, (caller, request_key))
         if request is not None:
             if request.argument_digest != digest:
                 return Failure(
@@ -163,12 +173,14 @@ def put(
         row.content_sha = _content_sha(value)
         row.updated_at = now
         row.deleted_at = None
+        row.saved_by = caller
         for tag in sorted(set(value.tags)):
             session.add(RecordTag(record_id=row.id, tag=tag))
         session.flush()
         result = _snapshot(session, row)
         session.add(
             StoreRequest(
+                caller=caller,
                 request_key=request_key,
                 argument_digest=digest,
                 record_id=row.id,
@@ -186,11 +198,7 @@ def get(
         return None
     if version is not None and version != row.version:
         saved = session.get(RecordVersion, (row.id, version))
-        return (
-            None
-            if saved is None
-            else TypeAdapter(dict[str, JsonValue]).validate_json(saved.snapshot)
-        )
+        return None if saved is None else _saved_version(saved)
     return _snapshot(session, row) if version is not None or row.deleted_at is None else None
 
 
@@ -204,7 +212,7 @@ def resolve(session: Session, ref: RecordRef) -> dict[str, JsonValue]:
         saved = session.get(RecordVersion, (ref.id, ref.version))
         if saved is None:
             raise RuntimeError(f"Record {ref.id} has no version {ref.version}.")
-        found = TypeAdapter(dict[str, JsonValue]).validate_json(saved.snapshot)
+        found = _saved_version(saved)
     return found if ref.tags is None else {**found, "tags": [*ref.tags]}
 
 
@@ -271,13 +279,13 @@ def list_records(
 
 
 def delete(
-    session: Session, collection: str, *, key: str, request_key: str
+    session: Session, collection: str, *, key: str, request_key: str, caller: str = LOCAL
 ) -> Result[dict[str, JsonValue], RecordFailure]:
     digest = hashlib.sha256(
         _JSON.encode({"operation": "delete", "collection": collection, "key": key}).encode()
     ).hexdigest()
     with write(session):
-        request = session.get(StoreRequest, request_key)
+        request = session.get(StoreRequest, (caller, request_key))
         if request is not None:
             if request.argument_digest != digest:
                 return Failure(
@@ -301,11 +309,13 @@ def delete(
         now = datetime.now(UTC).isoformat()
         row.version += 1
         row.deleted_at = now
+        row.saved_by = caller
         row.updated_at = now
         session.flush()
         result = _snapshot(session, row)
         session.add(
             StoreRequest(
+                caller=caller,
                 request_key=request_key,
                 argument_digest=digest,
                 record_id=row.id,
