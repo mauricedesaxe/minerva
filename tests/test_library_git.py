@@ -13,14 +13,17 @@ from lazar_library.gemini import DEFAULT_EMBEDDING_MODEL, GeminiClient
 from lazar_library.git_files import GitHome
 from lazar_library.git_index import GitOutcome, git_status, index_git
 from lazar_library.git_search import IndexState
+from lazar_library.index import index_records
 from lazar_library.metadata import GitKind, Status
-from lazar_library.search import Answer, Catalog, GitHit, search
+from lazar_library.saving import put_record
+from lazar_library.search import Answer, Catalog, GitHit, RecordHit, search
 from lazar_library.store import open_session
+from lazar_library.store_records import RecordInput
 from lazar_library.store_records_models import Record, RecordVersion, StoreRequest
 from lazar_library.vectors import SearchIndex
 from tests.fakes import FakeGemini
 from tests.git_repository import Repository
-from tests.host import CATALOG
+from tests.host import CATALOG, LIBRARY
 from tests.library_namespace import MemoryNamespace
 
 DECISION = """# Keep search honest
@@ -103,6 +106,37 @@ def test_a_decision_is_found_as_a_pointer_to_its_section(
         assert found(SearchFilters(kind=GitKind.STORY)) == 0
         assert found(SearchFilters(status=Status.SUPERSEDED)) == 0
         assert found(SearchFilters(until=STATED)) == 0
+
+
+def test_a_projects_guide_comes_before_a_saved_post_that_matches_a_little_better(
+    tmp_path: Path, repository: Repository
+) -> None:
+    """A live search for who fixes a red check on main put saved posts about CI in general above
+    the project's own guide, which says who."""
+    namespace, home = MemoryNamespace(), repository.home
+    guide = "# Fix forward\n\n## Red checks on main\nWhoever's push a red one names repairs it.\n"
+    _ = repository.commit({"decisions/fix-forward.md": guide})
+    _ = _index(namespace, home)
+    post = RecordInput(
+        collection="note",
+        key="research:ci-is-dead",
+        title="CI is dead",
+        text="A red check on main fixes nothing by itself.",
+        data={"kind": "research"},
+    )
+    client = GeminiClient(api_key="test", post=FakeGemini(), sleep=lambda _: None)
+    with open_session(tmp_path) as store:
+        session = store.session
+        _ = put_record(session, post, collections=LIBRARY.collections, request_key="post").unwrap()
+        target = SearchIndex(namespace, client, dims=4)
+        _ = index_records(
+            session, target, searchable=CATALOG.searchable, max_usd=Decimal("0.10")
+        ).unwrap()
+        answer = _answer(session, namespace, home=home, text="who fixes a red check on main")
+        first, second = answer.hits
+        assert isinstance(first, GitHit)
+        assert first.pointer.heading == "Red checks on main"
+        assert isinstance(second, RecordHit)
 
 
 def test_a_search_follows_git_before_the_index_catches_up(

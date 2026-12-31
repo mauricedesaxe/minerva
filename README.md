@@ -91,7 +91,7 @@ Embeddings of records are kept in your SQLite file. Those of Git files are kept 
 
 The index only suggests. The library merges its suggestions with whatever has not been indexed yet, then checks each result against your file and your repositories. So an edited note comes back as it is now, never as it was when it was indexed.
 
-A search ranks the same whatever number of results you ask for, up to 50: ten results are the first ten of fifty.
+In `semantic` and `keyword` searches, a section of a Git file is a project's own settled text, so it comes before a note that matches about as well. A search ranks the same whatever number of results you ask for, up to 50: ten results are the first ten of fifty.
 
 <img src="docs/figures/answer.svg" width="760" alt="A keyword search for mint tea. Two ranked lists are merged: what the index matched by word, and what is not indexed yet, matched by word on your computer. The semantic mode adds a third list, by meaning. Each result is then checked in the store and in Git. Mint tea comes back as version 3 and is marked stale, Mint syrup is marked pending, and a section of decisions/water.md is current. A waiting note whose words did not match is named.">
 

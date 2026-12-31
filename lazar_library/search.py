@@ -36,7 +36,7 @@ from lazar_library.git_search import (
 from lazar_library.index import pending_records
 from lazar_library.metadata import NOTE_KINDS, PROJECT_TAG, GitKind, NoteKinds
 from lazar_library.namespace import ContentNamespace
-from lazar_library.ranking import fuse, shared_words, without_filler
+from lazar_library.ranking import fuse, lift, shared_words, without_filler
 from lazar_library.store_records_models import Record, RecordTag
 
 _RECORD_ID = "record:"
@@ -167,7 +167,8 @@ def search(
     """Keyword search alone, or fused with a vector search when `vector` is given.
 
     Filler words match nothing, except in a keyword search that holds no other word. With a vector,
-    such a query is ranked by meaning alone.
+    such a query is ranked by meaning alone. A Git file is a project's own settled text, so it is
+    lifted above notes that match about as well.
     """
     wanted = scope(SearchFilters() if filters is None else filters, catalog.kinds)
     refused = refusal(session, catalog, filters=wanted.filters)
@@ -315,7 +316,7 @@ def _answer(
     files = by_words(view, words)
     local: list[tuple[HitKey, int]] = [*by_text.items(), *files]
     legs = [*found.legs, [key for key, _ in sorted(local, key=lambda item: item[1], reverse=True)]]
-    scores = fuse(legs)
+    scores = lift(fuse(legs), lambda key: isinstance(key, GitFileKey), lists=len(found.legs))
     ranked = {key for key in scores if isinstance(key, int)}
     records = accepted(
         session,
