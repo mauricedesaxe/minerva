@@ -152,15 +152,15 @@ def test_after_a_restore_that_broke_off_the_next_install_leaves_the_old_history_
     assert terminal("install") == 0
     world.replica_copy = store_bytes(tmp_path, "copy", "saved")
 
-    def cut(operation: str) -> None:
-        if operation == "get" and replica.replicated(world.deps) is None:
+    def cut(_verb: str) -> None:
+        if replica.replicated(world.deps) is None:
             raise _PowerCut
 
-    world.bucket.before = cut
+    world.launchd.before = cut
     with pytest.raises(_PowerCut):
         _ = terminal("restore", replace=True)
-    world.bucket.before = lambda _operation: None
-    assert world.pointer()[0] == FIRST_PATH
+    world.launchd.before = lambda _verb: None
+    assert world.pointer()[0] == f"{PREFIX}20261021T080001Z"
     world.clock += timedelta(hours=1)
 
     assert terminal("install") == 0

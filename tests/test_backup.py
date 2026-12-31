@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from lazar_library import replica
 from lazar_library.backup_input import BackupInput
-from lazar_library.object_storage import AuthRejected
+from lazar_library.object_storage import AuthRejected, StorageError, Unavailable
 from lazar_library.replica_domain import Ran, Runtime
 from lazar_library.replica_health import check_after_write
 from lazar_library.store import DB_FILE
@@ -25,6 +25,7 @@ from tests.backup_world import (
     NOW,
     POINTER,
     PREFIX,
+    SOURCES,
     UNREADABLE,
     Terminal,
     World,
@@ -32,6 +33,7 @@ from tests.backup_world import (
     dumped_rows,
     gzipped,
     make_world,
+    restore_from,
     seed_channels,
     store_bytes,
 )
@@ -344,6 +346,42 @@ def test_a_restore_refused_after_the_agent_stopped_resumes_replication(
     assert world.launchd.loaded
     assert not world.deps.runtime.hold.exists()
     assert world.pointer() == [FIRST_PATH, str(live)]
+
+
+@pytest.mark.parametrize("source", SOURCES)
+@pytest.mark.parametrize("storage", ["refuses the write", "stops answering"])
+def test_a_refused_pointer_write_keeps_the_old_store_and_its_backup(
+    world: World, tmp_path: Path, *, source: str, storage: str
+) -> None:
+    """The regression in v0.3.0: the pointer was written after the swap, so a refusal came when the
+    store was already replaced, and left replication held."""
+    run = Terminal(world)
+    live = world.deps.store
+    seed_channels(live.parent, "C9")
+    assert run("install") == 0
+    world.replica_copy = store_bytes(tmp_path, "copy", "C1")
+    given = restore_from(source, world, folder=tmp_path)
+    rows, backup = dumped_rows(live), _backup_of(world, world.deps.runtime)
+    refusal: StorageError = AuthRejected("PutObject", "AccessDenied")
+    if storage == "stops answering":
+        refusal = Unavailable("PutObject", "ConnectTimeoutError")
+
+        def stop_answering(operation: str) -> None:
+            if operation == "put":
+                world.bucket.fail = refusal
+
+        world.bucket.before = stop_answering
+    world.bucket.refuse["put"] = refusal
+
+    assert run("restore", replace=True, **given) == 1
+
+    assert "The store is unchanged." in run.said.errors[0]
+    warned = "resumed on the path it had" in run.text
+    assert warned == (storage == "stops answering")
+    assert dumped_rows(live) == rows
+    assert not list(live.parent.glob("*.before-restore-*"))
+    assert _backup_of(world, world.deps.runtime) == backup
+    assert world.launchd.loaded
 
 
 @pytest.mark.parametrize("path", ["", "snapshots/x", f"{PREFIX}latest", f"{FIRST_PATH}/../x"])

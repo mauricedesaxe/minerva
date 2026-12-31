@@ -28,7 +28,7 @@ Prices are as of December 2026. `index` and a search by meaning send text to bot
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.3.0
+uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.3.1
 mkdir -p ~/library
 export LAZAR_LIBRARY_DATA_DIR=~/library
 ```
@@ -283,7 +283,7 @@ lazar-library backup restore --replace
 
 `--replace` moves the store that stands there aside, under a name ending in `.before-restore-` and the time. It never deletes it. To go back to a moment, add `--at 2026-01-31T09:00:00Z`.
 
-A restored store starts a new history in the bucket, at a new path, so it can never mix with the old one. macOS starts it by itself. Elsewhere, start `backup run` again. Old paths stay in the bucket: `--path` restores one, and deleting one is up to you.
+A restored store starts a new history in the bucket, at a new path, so it can never mix with the old one. macOS starts it by itself: it first writes the new path to the bucket, and if the storage refuses, it leaves your store and its backup as they were. So on macOS even a restore from a `--file` needs the storage. Elsewhere, start `backup run` again. Old paths stay in the bucket: `--path` restores one, and deleting one is up to you.
 
 On a new computer that keeps the store in another folder, the command stops and names the bucket's current path. Pass that path with `--path`.
 

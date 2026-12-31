@@ -52,6 +52,8 @@ class FakeBucket:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
         self.fail: StorageError | None = None
+        self.refuse: dict[str, StorageError] = {}
+        """Fails one kind of operation, as a key that may read but not write does."""
         self.before: Callable[[str], None] = lambda _operation: None
         """Called ahead of each operation, so a test can break off there."""
 
@@ -61,15 +63,17 @@ class FakeBucket:
 
     def _put(self, key: ObjectKey, path: Path, _content_type: str) -> Result[None, StorageError]:
         self.before("put")
-        if self.fail is not None:
-            return Failure(self.fail)
+        refused = self.fail or self.refuse.get("put")
+        if refused is not None:
+            return Failure(refused)
         self.objects[key] = path.read_bytes()
         return Success(None)
 
     def _get(self, key: ObjectKey, path: Path) -> Result[None, StorageError]:
         self.before("get")
-        if self.fail is not None:
-            return Failure(self.fail)
+        refused = self.fail or self.refuse.get("get")
+        if refused is not None:
+            return Failure(refused)
         if key not in self.objects:
             return Failure(ObjectMissing(key))
         _ = path.write_bytes(self.objects[key])
@@ -243,6 +247,22 @@ def store_bytes(folder: Path, name: str, *held: str) -> bytes:
     with closing(sqlite3.connect(home / DB_FILE)) as raw:
         _ = raw.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     return (home / DB_FILE).read_bytes()
+
+
+SOURCES = ("replica", "key", "file")
+
+
+def restore_from(source: str, world: World, *, folder: Path) -> dict[str, str | Path]:
+    """The options that restore `world.replica_copy` from each place a copy can come from."""
+    assert world.replica_copy is not None
+    packed = gzipped(folder, world.replica_copy)
+    world.bucket.objects["copy.gz"] = packed.read_bytes()
+    options: dict[str, dict[str, str | Path]] = {
+        "replica": {},
+        "key": {"key": "copy.gz"},
+        "file": {"file": packed},
+    }
+    return options[source]
 
 
 def gzipped(folder: Path, content: bytes) -> Path:

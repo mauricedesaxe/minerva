@@ -9,7 +9,8 @@ Litestream reads it like any other client. `lazar_library.replica_health` watche
 A replica path holds the history of one file. Litestream continuing a path under another file
 mixes the two histories without an error. So a path is continued only while three things agree:
 the pointer object in the bucket, this computer's own record of what it replicated, and the store.
-Anything else starts a new path, and a restore into the store erases the record first.
+Anything else starts a new path. A restore into the store writes the pointer to a new path first,
+then erases the record, and only then replaces the store.
 """
 
 import fcntl
@@ -140,7 +141,9 @@ class Dependencies:
 
 
 @dataclass(frozen=True)
-class _Prepared:
+class Prepared:
+    """All a start needs from the network, so what follows it can fail only on this computer."""
+
     path: ReplicaPath
     access: StorageAccess
 
@@ -152,15 +155,25 @@ def install(deps: Dependencies) -> Result[ReplicaPath, ReplicaError]:
     (picking up rotated keys), and reloads a running agent."""
     if not deps.launchd:
         return Failure(NoBackgroundJob())
-    prepared = _prepare(deps)
-    if isinstance(prepared, Failure):
-        return prepared
-    ready = prepared.unwrap()
-    started = _write_agent(deps, ready)
-    if isinstance(started, Failure):
-        return started
-    deps.runtime.hold.unlink(missing_ok=True)
-    return Success(ready.path)
+    return prepare(deps, anew=False).bind(lambda ready: start(deps, ready))
+
+
+def start(deps: Dependencies, ready: Prepared) -> Result[ReplicaPath, ReplicaError]:
+    """Run the agent on a prepared path, and lift the hold."""
+
+    def lift(_: None) -> ReplicaPath:
+        deps.runtime.hold.unlink(missing_ok=True)
+        return ready.path
+
+    return _write_agent(deps, ready).map(lift)
+
+
+def reload(deps: Dependencies) -> Result[None, ReplicaError]:
+    """Run a stopped agent again as its files describe it, and lift the hold. It asks the bucket
+    nothing, so it works while the storage does not answer."""
+    if not (deps.runtime.plist.is_file() and deps.runtime.config.is_file()):
+        return Failure(AgentFailed("reloading the agent", "it was not installed"))
+    return load_agent(deps).map(lambda _: deps.runtime.hold.unlink(missing_ok=True))
 
 
 def run(deps: Dependencies) -> Result[None, ReplicaError]:
@@ -171,7 +184,7 @@ def run(deps: Dependencies) -> Result[None, ReplicaError]:
             return Failure(Busy(f"another {FOREGROUND} or a restore"))
         if agent_loaded(deps):
             return Failure(Busy("the background job"))
-        prepared = _prepare(deps)
+        prepared = prepare(deps, anew=False)
         if isinstance(prepared, Failure):
             return prepared
         ready = prepared.unwrap()
@@ -187,7 +200,10 @@ def run(deps: Dependencies) -> Result[None, ReplicaError]:
     return Success(None)
 
 
-def _prepare(deps: Dependencies) -> Result[_Prepared, ReplicaError]:
+def prepare(deps: Dependencies, *, anew: bool) -> Result[Prepared, ReplicaError]:
+    """Fetch what a start needs, and point the bucket at the current path, or `anew` at a new one.
+    The agent and this computer's record stay as they are, so after a failure the store can go on
+    with the path it had."""
     if len(os.fsencode(deps.runtime.socket)) > SOCKET_LIMIT:
         return Failure(SocketTooLong(deps.runtime.socket))
     found = deps.access()
@@ -197,8 +213,8 @@ def _prepare(deps: Dependencies) -> Result[_Prepared, ReplicaError]:
     bucket = deps.bucket(access, deps.settings.bucket)
     return (
         ensure_binary(deps)
-        .bind(lambda _: _current_or_new(deps, bucket))
-        .map(lambda path: _Prepared(path, access))
+        .bind(lambda _: _choose_path(deps, bucket, anew=anew))
+        .map(lambda path: Prepared(path, access))
     )
 
 
@@ -315,15 +331,19 @@ def replicated(deps: Dependencies) -> Pointer | None:
     return None
 
 
-def _current_or_new(deps: Dependencies, bucket: ObjectBucket) -> Result[ReplicaPath, ReplicaError]:
-    """Continue the current path only if this computer replicated this store to it. The store's
-    name alone proves nothing: two computers can keep a store in the same place."""
+def _choose_path(
+    deps: Dependencies, bucket: ObjectBucket, *, anew: bool
+) -> Result[ReplicaPath, ReplicaError]:
+    """Continue the current path only if this computer replicated this store to it, and not `anew`.
+    The store's name alone proves nothing: two computers can keep a store in the same place."""
     found = read_pointer(bucket, deps.settings)
     if isinstance(found, Failure):
         return found
     current = found.unwrap()
-    if current is not None and current.store == str(deps.store) and current == replicated(deps):
-        return Success(current.path)
+    if current is not None and not anew:
+        ours = Pointer(current.path, str(deps.store))
+        if current == ours == replicated(deps):
+            return Success(current.path)
     return _start_path(deps, bucket, after=current)
 
 
@@ -345,7 +365,7 @@ def _start_path(
     return put.map(lambda _: path).alt(lambda error: error)
 
 
-def _write_agent(deps: Dependencies, ready: _Prepared) -> Result[None, ReplicaError]:
+def _write_agent(deps: Dependencies, ready: Prepared) -> Result[None, ReplicaError]:
     stopped = stop(deps)
     if isinstance(stopped, Failure):
         return stopped
@@ -355,7 +375,7 @@ def _write_agent(deps: Dependencies, ready: _Prepared) -> Result[None, ReplicaEr
     return load_agent(deps)
 
 
-def _configure(deps: Dependencies, ready: _Prepared) -> None:
+def _configure(deps: Dependencies, ready: Prepared) -> None:
     """Write the config, once nothing replicates. Litestream's local files count changes already
     uploaded, so on a path that lacks those it would fail every upload. A new path starts without
     them, from a snapshot."""
