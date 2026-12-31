@@ -238,7 +238,7 @@ def _post_once(
             return Transient(f"Gemini request failed: {describe(error)}")
         return Transient(maybe_billed_reason("Gemini", error), after_send=True)
     if response.status_code >= 400:
-        return _classify_error(response.status_code, _parse_error(response.json))
+        return classify_error(response.status_code, parse_error(response.json))
     parsed = json_body(response)
     if billed and isinstance(parsed, Transient):
         return Transient(f"{parsed.reason}. {MAYBE_BILLED}", after_send=True)
@@ -264,14 +264,14 @@ class _GeminiErrorEnvelope(BaseModel):
     error: _GeminiError
 
 
-def _parse_error(read_json: Callable[[], object]) -> _GeminiError:
+def parse_error(read_json: Callable[[], object]) -> _GeminiError:
     try:
         return _GeminiErrorEnvelope.model_validate(read_json()).error
     except (requests.JSONDecodeError, ValidationError):
         return _GeminiError()
 
 
-def _classify_error(status: int, error: _GeminiError) -> GeminiFailure:
+def classify_error(status: int, error: _GeminiError) -> GeminiFailure:
     reason = f"Gemini returned HTTP {status}: {_error_message(error)}"
     retry_after = _server_retry_delay(error)
     if status == 429:
