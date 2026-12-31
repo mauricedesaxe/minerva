@@ -7,6 +7,7 @@ import gzip
 import hashlib
 import shutil
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from itertools import count, product
@@ -20,8 +21,9 @@ from pydantic import JsonValue
 from returns.result import Failure, Success
 from starlette.testclient import TestClient
 
-from lazar_library.cli import main
-from lazar_library.environment import Settings
+from lazar_library.backup_cli import Answer, command_dependencies, run_backup
+from lazar_library.backup_input import BackupInput
+from lazar_library.environment import BackupSettings, Settings
 from lazar_library.gemini import GeminiClient
 from lazar_library.library import Library
 from lazar_library.saving import put_record
@@ -182,7 +184,18 @@ def _backup_of(data_dir: Path) -> Path:
     return data_dir / "backup.sqlite3.gz"
 
 
-def _step(before: _People, step: str, *, into: Path) -> _People | None:
+def _restore(data_dir: Path, *, now: datetime) -> Answer:
+    """The command's own restore, told the time. It names the store it moves aside by the second and
+    refuses a name that is taken, and two steps here can share a second of the real clock."""
+    settings = BackupSettings.model_validate({"XDG_STATE_HOME": data_dir.parent / "state"})
+    deps = command_dependencies(Library(), data_dir, settings=settings)
+    return run_backup(
+        replace(deps, replication=replace(deps.replication, now=lambda: now)),
+        BackupInput(operation="restore", file=_backup_of(data_dir), replace=True),
+    )
+
+
+def _step(before: _People, step: str, *, into: Path, now: datetime) -> _People | None:
     """The next state in a folder of its own, or None where the step has nothing to act on."""
     if step == "restore" and not _backup_of(before.data_dir).exists():
         return None
@@ -208,7 +221,7 @@ def _step(before: _People, step: str, *, into: Path) -> _People | None:
             _ = _backup_of(into).write_bytes(gzip.compress(copy.read_bytes(), 1))
             copy.unlink()
         case "restore":
-            assert main(["backup", "restore", "--file", str(_backup_of(into)), "--replace"]) == 0
+            assert _restore(into, now=now).code == 0
         case _:
             file.path.unlink(missing_ok=True)
             valid = None
@@ -216,23 +229,23 @@ def _step(before: _People, step: str, *, into: Path) -> _People | None:
 
 
 def test_a_removed_token_stays_refused_in_every_order_of_changes_and_restores(
-    tmp_path: Path, *, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
 ) -> None:
     """After each step only the newest token of someone who was not removed since counts."""
     start = tmp_path / "start"
     start.mkdir()
     with Library().session(start):
         pass
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    names = count()
+    began = datetime(2026, 10, 21, 8, tzinfo=UTC)
+    numbers = count()
     reached = 0
     level = [_People(start, issued=(), valid=None)]
     for _ in range(DEPTH):
         following: list[_People] = []
         for before, step in product(level, STEPS):
-            into = tmp_path / str(next(names))
-            monkeypatch.setenv("LAZAR_LIBRARY_DATA_DIR", str(into))
-            after = _step(before, step, into=into)
+            number = next(numbers)
+            into = tmp_path / str(number)
+            after = _step(before, step, into=into, now=began + timedelta(seconds=number))
             if after is None:
                 continue
             reached += 1
@@ -243,7 +256,6 @@ def test_a_removed_token_stays_refused_in_every_order_of_changes_and_restores(
         for done in level:
             shutil.rmtree(done.data_dir)
         level = following
-    _ = capsys.readouterr()
     # Every order of up to four steps, less those that restore before any backup was made.
     assert reached == 5 + 26 + 140 + 776
 
