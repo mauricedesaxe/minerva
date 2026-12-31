@@ -93,7 +93,7 @@ class ObjectBucket:
 
 def connect(access: StorageAccess, *, max_attempts: int = MAX_ATTEMPTS) -> _Client:
     """Build a client. Nothing goes over the network yet."""
-    config = Config(
+    config = Config(  # type: ignore[call-arg]  # mypy reports a stub gap at the call, not at the argument.
         retries={"mode": "standard", "total_max_attempts": max_attempts},
         # boto3 1.36 began sending aws-chunked uploads with trailing checksums by default, which
         # some providers reject. Checksums only where the S3 API requires them.
