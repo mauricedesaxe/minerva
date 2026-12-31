@@ -75,6 +75,11 @@ class VersionState(NamedTuple):
             raise StoreUnavailable(_unknown(state, f"version {schema.legacy_version}"))
         return False
 
+    def describe(self) -> str:
+        if self.revisions is None:
+            return f"schema version {self.user_version}"
+        return self._revision_text()
+
     def _revision_text(self) -> str:
         if self.revisions is None or len(self.revisions) == 1:
             return f"Alembic revision {self.revisions[0] if self.revisions else 'none'}"
