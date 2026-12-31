@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Follow docs/company.md word for word, with the image that was just built.
+"""Follow docs/company.md and docs/company-restore.md word for word, with the image that was just built.
 
 It writes the guide's files and runs its commands in the guide's order, losing the server and
 bringing it back included. Between them it calls the server as a person's agent would. An S3 server
@@ -26,6 +26,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 GUIDE = ROOT / "docs" / "company.md"
+RESTORE = ROOT / "docs" / "company-restore.md"
+AFTER_RESTORE = "## Keep it healthy"
 STORAGE_IMAGE = "versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158"
 DOCKER = shutil.which("docker") or "/usr/bin/docker"
 BLOCK = re.compile(r"^```\w+ (\S+)\n(.*?)^```$", re.DOTALL | re.MULTILINE)
@@ -36,6 +38,12 @@ REPLICA = re.compile(r"lazar-library/replica-\w+")
 NOBODY_YET = "Nobody has a token yet"
 
 type Json = dict[str, object]
+
+
+def guide_text() -> str:
+    """The guide with its restore drills where it links to them, so the commands run in reading order."""
+    before, after = GUIDE.read_text().split(AFTER_RESTORE)
+    return f"{before}{RESTORE.read_text()}\n{AFTER_RESTORE}{after}"
 
 
 def check(what: str, *, passed: bool) -> None:
@@ -56,7 +64,7 @@ def built_image() -> str:
     would fetch a published one, and this would check that instead."""
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     image = f"ghcr.io/mauricedesaxe/lazar-library:{version}"
-    named = set(IMAGE.findall(GUIDE.read_text()))
+    named = set(IMAGE.findall(guide_text()))
     check(f"the guide names only {image}", passed=named == {image})
     return docker("image", "inspect", "--format", "{{.Id}}", image)
 
@@ -212,7 +220,7 @@ def running_storage(name: str) -> Iterator[str]:
 @contextmanager
 def written_server(home: Path, *, project: str, storage: str) -> Iterator[Server]:
     """The guide's folder and its first two files, before anything runs."""
-    server = Server(home, project=project, blocks=BLOCK.findall(GUIDE.read_text()))
+    server = Server(home, project=project, blocks=BLOCK.findall(guide_text()))
     _ = server.run(server.commands("setup")[0])
     server.write("compose.yaml", instead={r"^(    image: \S+)$": r"\1\n    pull_policy: never"})
     server.write(
