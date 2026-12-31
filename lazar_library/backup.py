@@ -19,23 +19,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import ClassVar
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, TypeAdapter
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 from returns.result import Failure, Result, Success
-from sqlalchemy.exc import DatabaseError
 
 from lazar_library import replica, replica_health
+from lazar_library.backup_aside import asides, blocked, checkpoint
+from lazar_library.backup_verify import verified
 from lazar_library.object_storage import ObjectKey, describe
 from lazar_library.replica_domain import Busy, NotReplicated, ReplicaError, ReplicaPath, parse_path
 from lazar_library.replica_domain import describe as describe_replica
-from lazar_library.store import adopt_file
-from lazar_library.store_errors import StoreUnavailable
-from lazar_library.store_schema import Schema, file_connection
-
-_SIDECARS = ("-wal", "-shm")
-_INTEGRITY_ROWS = TypeAdapter(list[tuple[str]])
-_DANGLING_ROWS = TypeAdapter(list[tuple[str, int | None, str, int]])
-"""`PRAGMA foreign_key_check`: the child table, its rowid (NULL without one), the parent, and
-the foreign key's id."""
+from lazar_library.store_schema import Schema
 
 
 def _stdout(text: str) -> None:
@@ -204,14 +197,14 @@ def restore(deps: Dependencies, request: RestoreRequest) -> int:
 
 def _restore_beside(deps: Dependencies, request: RestoreRequest, *, target: Path) -> int:
     stamp = _stamp(deps)
-    if _blocked(deps, target, stamp=stamp, replace=request.replace):
+    if blocked(deps.log, target, stamp=stamp, replace=request.replace):
         return 1
     with _work_dir(target) as work:
         made = _make_copy(deps, request, work=Path(work))
         if isinstance(made, Failure):
             deps.log(f"Error: {made.failure()}")
             return 1
-        if _blocked(deps, target, stamp=stamp, replace=request.replace):
+        if blocked(deps.log, target, stamp=stamp, replace=request.replace):
             return 1
         _swap(deps, made.unwrap(), target=target, stamp=stamp)
     return 0
@@ -222,7 +215,7 @@ def _restore_live(deps: Dependencies, request: RestoreRequest, *, target: Path) 
     while a refusal can still leave the old store in place. The record of the old path goes before
     the swap, so however this ends, the restored store can only start a new path."""
     stamp = _stamp(deps)
-    if _blocked(deps, target, stamp=stamp, replace=request.replace):
+    if blocked(deps.log, target, stamp=stamp, replace=request.replace):
         return 1
     with _work_dir(target) as work:
         made = _make_copy(deps, request, work=Path(work))
@@ -231,8 +224,8 @@ def _restore_live(deps: Dependencies, request: RestoreRequest, *, target: Path) 
             return 1
         if not _stopped(deps):
             return 1
-        _checkpoint(deps, target)
-        if _blocked(deps, target, stamp=stamp, replace=request.replace):
+        checkpoint(deps.log, target)
+        if blocked(deps.log, target, stamp=stamp, replace=request.replace):
             return _resume(deps)
         prepared = _prepare_restart(deps)
         if isinstance(prepared, Failure):
@@ -261,7 +254,7 @@ class _Copy:
 
 
 def _swap(deps: Dependencies, made: _Copy, *, target: Path, stamp: str) -> None:
-    for path, aside in _asides(target, stamp=stamp):
+    for path, aside in asides(target, stamp=stamp):
         _ = path.replace(aside)
         deps.log(f"Moved {path} to {aside}.")
     _ = made.file.replace(target)
@@ -371,7 +364,7 @@ def _from_replica(
     restored_copy = replica.restore(deps.replication, path, output=restored, at=at)
     if isinstance(restored_copy, Failure):
         return Failure(f"{describe_replica(restored_copy.failure())}.")
-    return _verified(deps, restored, origin=origin)
+    return verified(restored, origin=origin, schema=deps.schema)
 
 
 def _from_gzip(
@@ -386,7 +379,7 @@ def _from_gzip(
             shutil.copyfileobj(source, target)
     except (gzip.BadGzipFile, EOFError, zlib.error) as error:
         return Failure(f"refusing {origin}: not a gzip file: {error}")
-    return _verified(deps, restored, origin=origin)
+    return verified(restored, origin=origin, schema=deps.schema)
 
 
 def _fetch(deps: Dependencies, request: RestoreRequest, *, work: Path) -> Result[Path, str]:
@@ -404,102 +397,5 @@ def _fetch(deps: Dependencies, request: RestoreRequest, *, work: Path) -> Result
     return Success(downloaded)
 
 
-def _checkpoint(deps: Dependencies, target: Path) -> None:
-    """Fold the WAL into the file before it is moved aside, so the safety copy holds every
-    committed transaction even if its sidecars are lost. The agent has stopped, so nothing else
-    holds the store; the sidecars still move with it, so a failure here costs nothing."""
-    if not target.exists():
-        return
-    try:
-        _ = _pragma(target, "wal_checkpoint(TRUNCATE)")
-    except DatabaseError as error:
-        deps.log(f"Warning: could not checkpoint {target}: {error.orig}. Its WAL moves with it.")
-
-
 def _stamp(deps: Dependencies) -> str:
     return f"{deps.replication.now().astimezone(UTC):%Y%m%dT%H%M%SZ}"
-
-
-def _asides(target: Path, *, stamp: str) -> list[tuple[Path, Path]]:
-    """What stands at the target, each with its aside name: the store, its SQLite sidecars, and the
-    dir Litestream keeps beside it, which describes the replaced file and must not survive into the
-    restored one. Listed again once the agent stopped, because its clean close can remove the
-    sidecars.
-
-    SQLite finds a database's WAL by appending `-wal` to the database's own name, so a sidecar's
-    aside name is the store's aside name plus the suffix."""
-    ending = f".before-restore-{stamp}"
-    state = replica.local_state(target)
-    named = [
-        (target, target.with_name(target.name + ending)),
-        *(
-            (
-                target.with_name(target.name + suffix),
-                target.with_name(target.name + ending + suffix),
-            )
-            for suffix in _SIDECARS
-        ),
-        (state, state.with_name(state.name + ending)),
-    ]
-    return [(path, aside) for path, aside in named if path.exists()]
-
-
-def _blocked(deps: Dependencies, target: Path, *, stamp: str, replace: bool) -> bool:
-    """Never overwrite silently: an existing target needs `--replace`, and an aside name stays."""
-    if target.is_dir():
-        deps.log(f"Error: {target} is a folder. Name the file to restore to.")
-        return True
-    existing = _asides(target, stamp=stamp)
-    if existing and not replace:
-        deps.log(f"Error: {existing[0][0]} exists. Pass --replace to move it aside first.")
-        return True
-    taken = [aside for _, aside in existing if aside.exists()]
-    if taken:
-        deps.log(f"Error: {taken[0]} exists. Run restore again.")
-        return True
-    return False
-
-
-def _verified(deps: Dependencies, restored: Path, *, origin: str) -> Result[str, str]:
-    """Prove the copy before anything is moved: integrity, a version state the host wrote, an
-    upgrade to the head with the head's fingerprint, and no dangling foreign keys."""
-    return (
-        _check_integrity(restored)
-        .bind(lambda _: _upgrade(restored, deps.schema))
-        .map(lambda _: origin)
-        .alt(lambda why: f"refusing {origin}: {why}")
-    )
-
-
-def _pragma(path: Path, statement: str) -> list[tuple[object, ...]]:
-    """Run one PRAGMA against a store file and return its rows. The live store qualifies only once
-    its agent has stopped."""
-    with file_connection(path) as connection:
-        return [tuple(row) for row in connection.exec_driver_sql(f"PRAGMA {statement}")]
-
-
-def _check_integrity(restored: Path) -> Result[None, str]:
-    try:
-        rows = _INTEGRITY_ROWS.validate_python(_pragma(restored, "integrity_check"))
-    except DatabaseError as error:
-        return Failure(f"not a SQLite database: {error.orig}")
-    if rows != [("ok",)]:
-        return Failure("integrity_check failed: " + "; ".join(row[0] for row in rows))
-    return Success(None)
-
-
-def _upgrade(restored: Path, schema: Schema) -> Result[None, str]:
-    try:
-        adopt_file(restored, schema)
-        dangling = _DANGLING_ROWS.validate_python(_pragma(restored, "foreign_key_check"))
-    except StoreUnavailable as error:
-        return Failure(str(error))
-    except DatabaseError as error:
-        return Failure(f"the upgrade to the head failed: {error.orig}")
-    if dangling:
-        first = dangling[0]
-        return Failure(
-            f"foreign_key_check found {len(dangling)} dangling rows, first {first[0]} rowid "
-            + f"{first[1]} pointing at a missing {first[2]} row"
-        )
-    return Success(None)
