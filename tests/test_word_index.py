@@ -20,8 +20,8 @@ from sqlalchemy import text as sql
 from sqlalchemy.orm import Session
 
 from lazar_library import word_index
-from lazar_library.filters import SearchFilters, scope
-from lazar_library.git_search import view_git_unindexed
+from lazar_library.filters import SearchFilters, accepts, scope
+from lazar_library.git_files import last_change, open_checkout, read_text
 from lazar_library.local_search import search_local
 from lazar_library.metadata import NOTE_KINDS, Status
 from lazar_library.saving import put_record
@@ -208,12 +208,20 @@ def _readme_in_git(home: Path) -> Catalog:
 
 
 def _git_sections(catalog: Catalog, filters: SearchFilters) -> list[tuple[str, str]]:
-    view = view_git_unindexed(catalog.git, wanted=scope(filters, NOTE_KINDS))
+    wanted = scope(filters, NOTE_KINDS)
+    [project] = catalog.git.projects
+    checkout = open_checkout(catalog.git, project).unwrap()
     return [
         (path, section.text)
-        for project in view.values()
-        for path, file in project.waiting.items()
-        for section in file.sections
+        for path, file in checkout.files.items()
+        for text in (read_text(checkout, file).unwrap(),)
+        if accepts(
+            wanted,
+            collection="git",
+            tags=text.tags,
+            day=text.status_day or last_change(checkout, path).unwrap().day,
+        )
+        for section in text.sections
     ]
 
 

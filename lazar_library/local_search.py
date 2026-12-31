@@ -1,8 +1,8 @@
 """Search by word on this computer, with no account.
 
-Notes are read from the saved word index, `word_index`, which is brought up to date first. Git
-files are read as they are now. Both are ranked together by BM25 over the texts that pass the
-filters, so a hidden or filtered note never weighs on the order of the others.
+Notes and Git files are read from their saved word indexes, `word_index` and `git_words`, which are
+brought up to date first. Both are ranked together by BM25 over the texts that pass the filters, so
+a hidden or filtered text never weighs on the order of the others.
 """
 
 import json
@@ -18,8 +18,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from lazar_library.filters import Scope, SearchFilters, scope
+from lazar_library.git_files import CheckoutUnavailable
 from lazar_library.git_index import GitPointer
-from lazar_library.git_search import GitFileKey, GitView, IndexState, view_git_unindexed
+from lazar_library.git_search import GitFileKey, IndexState
+from lazar_library.git_words import GitMatches, GitSection, match_git
 from lazar_library.ranking import TERM, Corpus, bm25, fuse, without_filler
 from lazar_library.search import (
     Answer,
@@ -36,7 +38,7 @@ from lazar_library.search import (
     without_repeats,
 )
 from lazar_library.store_records_models import Record, RecordTag
-from lazar_library.word_index import add_texts, ask_notes, occurrences, tokens, words_in_memory
+from lazar_library.word_index import ask_notes, occurrences, tokens
 
 _POSSESSIVE = re.compile(r"['\u2019]s$", re.IGNORECASE)
 _NOTHING_WAITS = Waiting(0, ())
@@ -69,12 +71,6 @@ class _Notes(NamedTuple):
     """The matched ones, read only for a host that names repeats."""
 
 
-class _Passage(NamedTuple):
-    key: GitFileKey
-    heading: str
-    text: str
-
-
 def search_local(
     session: Session,
     *,
@@ -83,7 +79,7 @@ def search_local(
     top_k: int,
     filters: SearchFilters | None = None,
 ) -> Result[Answer, SearchFailure]:
-    """Every hit is `current` and nothing waits: the word index is brought up to date first."""
+    """Every hit is `current` and nothing waits: the word indexes are brought up to date first."""
     wanted = scope(SearchFilters() if filters is None else filters, catalog.kinds)
     refused = refusal(session, catalog, filters=wanted.filters)
     if refused is not None:
@@ -96,8 +92,8 @@ def search_local(
             index, session, phrases=phrases, wanted=wanted, catalog=catalog
         ),
     )
-    view = view_git_unindexed(catalog.git, wanted=wanted)
-    ranked = _ranked(notes, list(_git_passages(view)), phrases=phrases)
+    git = match_git(session, catalog.git, wanted=wanted, phrases=phrases)
+    ranked = _ranked(notes, git)
     scores = fuse([[key if isinstance(key, int) else key.key for key in ranked]])
     versions = {note.id: note.version for note in notes.matched}
     numbers = (
@@ -109,7 +105,7 @@ def search_local(
         RecordHit(number, versions[number], scores[number], None, IndexState.CURRENT)
         for number in numbers
     ]
-    hits.extend(_git_hits(view, ranked, scores=scores))
+    hits.extend(_git_hits(git, ranked, scores=scores))
     hits.sort(key=lambda hit: hit.score, reverse=True)
     return Success(
         Answer(
@@ -117,12 +113,10 @@ def search_local(
             hits=tuple(hits[:top_k]),
             records=_NOTHING_WAITS,
             git={
-                name: GitSearched(
-                    None if project.checkout is None else project.checkout.commit,
-                    project.unavailable,
-                    _NOTHING_WAITS,
-                )
-                for name, project in view.items()
+                name: GitSearched(None, project.reason, _NOTHING_WAITS)
+                if isinstance(project, CheckoutUnavailable)
+                else GitSearched(project, None, _NOTHING_WAITS)
+                for name, project in git.projects.items()
             },
         )
     )
@@ -235,47 +229,27 @@ def _tagged(session: Session, tags: Iterable[str], *, every: bool) -> str | None
     return listed
 
 
-def _git_passages(view: GitView) -> Iterator[_Passage]:
-    for repo, project in view.items():
-        for path, file in project.waiting.items():
-            for section in file.sections:
-                yield _Passage(GitFileKey(repo, path), section.heading, section.text)
-
-
-def _ranked(notes: _Notes, passages: list[_Passage], *, phrases: _Phrases) -> list[int | _Passage]:
-    """The ids and passages that hold any of the words, the best first."""
+def _ranked(notes: _Notes, git: GitMatches) -> list[int | GitSection]:
+    """The ids and sections that hold any of the words, the best first. A section's doc counts down
+    from zero here, so none is taken for a note's."""
     lengths = {note.doc: note.length for note in notes.matched}
-    counts, corpus = notes.counts, notes.corpus
-    if passages:
-        sizes, held = _words_of(passages, phrases)
-        lengths |= sizes
-        counts = [in_notes | in_git for in_notes, in_git in zip(counts, held, strict=True)]
-        corpus = Corpus(corpus.texts + len(sizes), corpus.words + sum(sizes.values()))
+    lengths |= {-section.doc: section.length for section in git.matched}
+    counts = [
+        in_notes | {-doc: count for doc, count in in_git.items()}
+        for in_notes, in_git in zip(notes.counts, git.counts, strict=True)
+    ]
+    corpus = Corpus(notes.corpus.texts + git.corpus.texts, notes.corpus.words + git.corpus.words)
     scores = bm25(counts, lengths=lengths, corpus=corpus)
-    places: list[tuple[int, int | _Passage]] = [
+    places: list[tuple[int, int | GitSection]] = [
         *((note.doc, note.id) for note in notes.matched),
-        *((-doc, passage) for doc, passage in enumerate(passages, start=1) if -doc in scores),
+        *((-section.doc, section) for section in git.matched),
     ]
     places.sort(key=lambda place: scores[place[0]], reverse=True)
     return [found for _, found in places]
 
 
-def _words_of(
-    passages: list[_Passage], phrases: _Phrases
-) -> tuple[dict[int, int], list[dict[int, int]]]:
-    """Each passage's length, and for each phrase how often each passage holds it. The first passage
-    is -1, the next one -2, so none is taken for a note's doc."""
-    with words_in_memory() as index:
-        sizes = add_texts(index, [passage.text for passage in passages], after=0)
-        held = {phrase: occurrences(index, phrase) for phrase in dict.fromkeys(phrases)}
-    return (
-        {-doc: length for doc, length in sizes.items()},
-        [{-doc: count for doc, count in held[phrase].items()} for phrase in phrases],
-    )
-
-
 def _git_hits(
-    view: GitView, ranked: Iterable[int | _Passage], *, scores: Mapping[HitKey, float]
+    git: GitMatches, ranked: Iterable[int | GitSection], *, scores: Mapping[HitKey, float]
 ) -> Iterator[GitHit]:
     """One pointer for each file, to its best section."""
     seen = set[GitFileKey]()
@@ -284,13 +258,13 @@ def _git_hits(
             continue
         key = found.key
         seen.add(key)
-        project = view[key.repo]
-        if project.checkout is not None:
+        commit = git.projects[key.repo]
+        if not isinstance(commit, CheckoutUnavailable):
             pointer = GitPointer(
                 repo=key.repo,
                 path=key.path,
                 heading=found.heading,
-                title=project.waiting[key.path].title,
-                git_sha=project.checkout.commit,
+                title=found.title,
+                git_sha=commit,
             )
             yield GitHit(pointer, scores[key], IndexState.CURRENT)

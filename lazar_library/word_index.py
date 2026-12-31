@@ -28,25 +28,40 @@ from lazar_library.index import record_document
 from lazar_library.store import one_moment, primary_code, write_unit_open
 from lazar_library.store_records_models import Record
 
-SUFFIX = ".words"
 
-LAYOUT = 1
-"""Raise it when a table below, the tokenizer or the text a note is found by changes. A file with
-another number is started over."""
+class Layout(NamedTuple):
+    """One kind of index file, beside the store."""
 
-_LAYOUT = (
-    "CREATE TABLE source (schema_version, revisions, receipt, request_key, saved_at, collections)",
-    "CREATE TABLE notes (id INTEGER PRIMARY KEY, doc INTEGER NOT NULL UNIQUE, "
-    + "version INTEGER NOT NULL, collection TEXT NOT NULL, key TEXT NOT NULL, "
-    + "author TEXT NOT NULL, own INTEGER NOT NULL, day TEXT NOT NULL, length INTEGER NOT NULL)",
+    suffix: str
+    number: int
+    """A file with another number is started over."""
+    tables: tuple[str, ...]
+
+
+WORDS = (
     "CREATE VIRTUAL TABLE words USING fts5("
     + "text, content='', tokenize='porter unicode61 remove_diacritics 2')",
     "CREATE VIRTUAL TABLE places USING fts5vocab('words', 'instance')",
 )
-"""A note's text is one `doc` in `words`, which keeps where each word stands and not the text. An
-edit adds a doc and leaves the old one behind, because taking words out needs the old text, or a
-newer SQLite than some Pythons carry. So a doc's number is never used again, even once its note is
-gone."""
+"""A text is one `doc` in `words`, which keeps where each word stands and not the text. An edit adds
+a doc and leaves the old one behind, because taking words out needs the old text, or a newer SQLite
+than some Pythons carry. So a doc's number is never used again, even once its text is gone."""
+
+LAYOUT = 1
+"""Raise it when a table below, the tokenizer or the text a note is found by changes."""
+
+_NOTES = Layout(
+    ".words",
+    LAYOUT,
+    (
+        "CREATE TABLE source "
+        + "(schema_version, revisions, receipt, request_key, saved_at, collections)",
+        "CREATE TABLE notes (id INTEGER PRIMARY KEY, doc INTEGER NOT NULL UNIQUE, "
+        + "version INTEGER NOT NULL, collection TEXT NOT NULL, key TEXT NOT NULL, "
+        + "author TEXT NOT NULL, own INTEGER NOT NULL, day TEXT NOT NULL, length INTEGER NOT NULL)",
+        *WORDS,
+    ),
+)
 
 SPARE_DOCS = 1000
 """How many docs may be left behind, beyond one for each note, before the index starts over."""
@@ -102,26 +117,36 @@ def ask_notes[T](
     `ask` reads `notes`, `words` and `places`, and may read the store. Both stand still while it
     runs. It may run again when the file turns out to be damaged."""
     wanted = frozenset(searchable)
-    store = Path(str(session.connection().engine.url.database))
-    beside = store.with_name(store.name + SUFFIX)
-    with suppress(_Unusable, OSError):
-        mode = store.stat().st_mode
-        try:
-            with _telling_unusable(_UNAVAILABLE):
-                return _ask_file(session, wanted, ask=ask, path=beside, mode=mode)
-        except sqlite3.DatabaseError:
-            with _telling_unusable(_UNAVAILABLE | _DAMAGED):
-                _empty(beside)
-                return _ask_file(session, wanted, ask=ask, path=beside, mode=mode)
-    with words_in_memory() as index:
+    with suppress(Unusable, OSError):
+        return use_file(
+            session, _NOTES, use=lambda index: _ask_file(index, session, wanted=wanted, ask=ask)
+        )
+    with words_in_memory(_NOTES) as index:
         _ = index.execute("BEGIN")
         with one_moment(session):
             _start_over(index, session, now=_standing(session), collections=wanted)
             return ask(index)
 
 
-class _Unusable(Exception):
+class Unusable(Exception):
     """The file cannot be used now, for a reason outside this program."""
+
+
+def use_file[T](session: Session, layout: Layout, *, use: Callable[[sqlite3.Connection], T]) -> T:
+    """Run `use` on the index file of this kind beside the session's store, laid out and in no
+    transaction. It runs again, on an empty index, when the file turns out to be damaged. An
+    `Unusable` or `OSError` leaves the caller to do without the file."""
+    store = Path(str(session.connection().engine.url.database))
+    path = store.with_name(store.name + layout.suffix)
+    mode = store.stat().st_mode
+    try:
+        with _telling_unusable(_UNAVAILABLE), _file(path, layout, mode=mode) as index:
+            return use(index)
+    except sqlite3.DatabaseError:
+        with _telling_unusable(_UNAVAILABLE | _DAMAGED):
+            _empty(path)
+            with _file(path, layout, mode=mode) as index:
+                return use(index)
 
 
 @contextmanager
@@ -131,47 +156,51 @@ def _telling_unusable(codes: frozenset[str]) -> Generator[None]:
         yield
     except sqlite3.DatabaseError as error:
         if primary_code(error) in codes:
-            raise _Unusable from error
+            raise Unusable from error
         raise
 
 
-def _ask_file[T](
-    session: Session,
-    wanted: frozenset[str],
-    *,
-    ask: Callable[[sqlite3.Connection], T],
-    path: Path,
-    mode: int,
-) -> T:
-    """Only a search that finds something to add takes the index's write lock.
-
-    The index is always read before the store. The other way round, a search could wait for the
-    lock with an old view of the store, and take a newer index for that of another store."""
+@contextmanager
+def _file(path: Path, layout: Layout, *, mode: int) -> Generator[sqlite3.Connection]:
     _create(path, mode=mode)
     with _opened(str(path)) as index:
         # An answer left unread would hold a statement open, and no transaction could commit.
         _ = index.execute("PRAGMA journal_mode = WAL").fetchall()
         # A power cut may then take back the last commits, which the next search makes up for.
         _ = index.execute("PRAGMA synchronous = NORMAL")
-        _lay_out(index)
-        _ = index.execute("BEGIN")
-        held = _held(index)
-        with one_moment(session):
-            if held is not None and _is_current(held, session, wanted=wanted):
-                return ask(index)
-        _ = index.execute("ROLLBACK")
-        _ = index.execute("BEGIN IMMEDIATE")
-        held = _held(index)
-        with one_moment(session):
-            _catch_up(index, session, held=held, wanted=wanted)
-            answer = ask(index)
-        # Inside a write unit the session sees saves that may still be rolled back.
-        _ = index.execute("ROLLBACK" if write_unit_open(session) else "COMMIT")
-        return answer
+        _lay_out(index, layout)
+        yield index
+
+
+def _ask_file[T](
+    index: sqlite3.Connection,
+    session: Session,
+    *,
+    wanted: frozenset[str],
+    ask: Callable[[sqlite3.Connection], T],
+) -> T:
+    """Only a search that finds something to add takes the index's write lock.
+
+    The index is always read before the store. The other way round, a search could wait for the
+    lock with an old view of the store, and take a newer index for that of another store."""
+    _ = index.execute("BEGIN")
+    held = _held(index)
+    with one_moment(session):
+        if held is not None and _is_current(held, session, wanted=wanted):
+            return ask(index)
+    _ = index.execute("ROLLBACK")
+    _ = index.execute("BEGIN IMMEDIATE")
+    held = _held(index)
+    with one_moment(session):
+        _catch_up(index, session, held=held, wanted=wanted)
+        answer = ask(index)
+    # Inside a write unit the session sees saves that may still be rolled back.
+    _ = index.execute("ROLLBACK" if write_unit_open(session) else "COMMIT")
+    return answer
 
 
 def _create(path: Path, *, mode: int) -> None:
-    """The index says which words the notes hold, so no one may read it who cannot read the store,
+    """The index says which words the texts hold, so no one may read it who cannot read the store,
     also after the store's own mode was changed."""
     with suppress(FileExistsError):
         os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
@@ -202,32 +231,32 @@ def _opened(database: str) -> Generator[sqlite3.Connection]:
 
 
 @contextmanager
-def words_in_memory() -> Generator[sqlite3.Connection]:
+def words_in_memory(layout: Layout = _NOTES) -> Generator[sqlite3.Connection]:
     with _opened(":memory:") as index:
-        _lay_out(index)
+        _lay_out(index, layout)
         yield index
 
 
-def _lay_out(index: sqlite3.Connection) -> None:
-    if _is_laid_out(index):
+def _lay_out(index: sqlite3.Connection, layout: Layout) -> None:
+    if _is_laid_out(index, layout):
         return
     _ = index.execute("BEGIN IMMEDIATE")
-    if not _is_laid_out(index):
+    if not _is_laid_out(index, layout):
         [objects] = _NUMBER.validate_python(
             index.execute("SELECT count(*) FROM sqlite_master").fetchone()
         )
         if objects:
             _ = index.execute("ROLLBACK")
             raise sqlite3.DatabaseError("the word index has another layout")
-        for statement in _LAYOUT:
+        for statement in layout.tables:
             _ = index.execute(statement)
-        _ = index.execute(f"PRAGMA user_version = {LAYOUT}")
+        _ = index.execute(f"PRAGMA user_version = {layout.number}")
     _ = index.execute("COMMIT")
 
 
-def _is_laid_out(index: sqlite3.Connection) -> bool:
-    [layout] = _NUMBER.validate_python(index.execute("PRAGMA user_version").fetchone())
-    return layout == LAYOUT
+def _is_laid_out(index: sqlite3.Connection, layout: Layout) -> bool:
+    [number] = _NUMBER.validate_python(index.execute("PRAGMA user_version").fetchone())
+    return number == layout.number
 
 
 def _empty(path: Path) -> None:
@@ -334,9 +363,7 @@ def _follow(
             )
         ]
     )
-    [last] = _NUMBER.validate_python(
-        index.execute("SELECT coalesce(max(id), 0) FROM words_docsize").fetchone()
-    )
+    last = last_doc(index)
     [kept] = _NUMBER.validate_python(index.execute("SELECT count(*) FROM notes").fetchone())
     if last + len(changed) > 2 * kept + SPARE_DOCS:
         return False
@@ -353,6 +380,14 @@ def _follow(
         )
         last = _add(index, rows, after=last)
     return True
+
+
+def last_doc(index: sqlite3.Connection) -> int:
+    """The highest number any text has had, also one that is gone."""
+    [last] = _NUMBER.validate_python(
+        index.execute("SELECT coalesce(max(id), 0) FROM words_docsize").fetchone()
+    )
+    return last
 
 
 def _add(index: sqlite3.Connection, rows: Iterable[Record], *, after: int) -> int:

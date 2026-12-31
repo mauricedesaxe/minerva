@@ -126,9 +126,11 @@ A `local` search never uses that index, so everything it finds is `current`.
 
 All three take the same filters and dates, and refuse an unknown project, kind or collection. The answer's `mode` says which one ran. A search never switches to another mode by itself.
 
-`local` keeps a word index beside your store, in `library.sqlite3.words`. Each search first reads what was saved or deleted since the last one, by any program, so it finds every note saved before it began. A typical search takes about 20 ms over 10,000 notes of 300 words, and a tenth of a second over 100,000. Very common words can take ten times as long. The first search builds the index, which takes about one second for 10,000 notes and 12 for 100,000. Git files are read again for each search: 200 of them take about two seconds.
+`local` keeps a word index beside your store, in `library.sqlite3.words`. Each search first reads what was saved or deleted since the last one, by any program, so it finds every note saved before it began. A typical search takes about 20 ms over 10,000 notes of 300 words, and a tenth of a second over 100,000. Very common words can take ten times as long. The first search builds the index, which takes about one second for 10,000 notes and 12 for 100,000.
 
-You never have to look after that file. It is made from your notes, so leave it out of your backups and delete it whenever you like: the next search builds it again. A search does the same after a restore or an update, and when the file is damaged. If the file cannot be used, because the disk is full for example, the search builds the index in memory instead. It holds the words of your notes, so only those who can read the store can read it.
+The words of your Git files are kept in a second file, `library.sqlite3.git-words`. Each search asks Git for your branch's commit and its list of files, so it never misses a commit, and reads only files with new content. Over 160 real files a typical search takes about 20 ms, and over 1,700 about 40 ms. The first one reads them all, in about half a second and 4 seconds. After each commit, the first search with `--since` or `--until` also asks Git when each file last changed, unless the file says so. That takes about 2 seconds for 160 files with 8,000 commits behind them.
+
+You never have to look after these files. They are made from your notes and your Git repositories, so leave them out of your backups and delete them whenever you like: the next search builds them again. A search does the same after an update and when a file is damaged, and for your notes after a restore. If a file cannot be used, because the disk is full for example, the search builds the index in memory instead. They hold the words of your notes and Git files, and the files' titles and headings, so they get the store's permissions: whoever can read the store can read them.
 
 Ask in plain English. Small words such as "in" and "the" are left out when a search matches words, but they stay in the text Gemini embeds, so they can still change the match by meaning. A `keyword` or `local` search made only of small words uses them.
 
@@ -199,7 +201,7 @@ if __name__ == "__main__":
     raise SystemExit(main(library=LIBRARY))
 ```
 
-The `git` setting is optional. With it, a search also covers Markdown files committed to your Git repositories, here each file under `decisions`. The library never copies them into its file.
+The `git` setting is optional. With it, a search also covers Markdown files committed to your Git repositories, here each file under `decisions`. The library never copies them into your store. A `local` search keeps [an index of their words](#three-ways-to-search) beside it.
 
 To use the library from your own code, open `LIBRARY.session(data_dir)`. Then use `saving.put_record`, `store_records.get`, `search.search`, `local_search.search_local` and `runs.index_all`. Every write runs inside `store.write(session)`. Save and delete notes through the library, or in a migration: a `local` search does not see an edit made to its tables any other way.
 
@@ -300,7 +302,7 @@ The rebuild removes every record from the index and sends the restored ones agai
 - **Records** cost Gemini nothing if they were embedded before, because their embeddings are in the store.
 - **Git files** keep their embeddings only in the index. A rebuild leaves them alone. If the namespace itself is lost, they are embedded and paid for again, up to `--max-usd` in each run.
 
-Neither index needs a backup: not this one, and not the word index of a `local` search.
+Neither index needs a backup: not this one, and not the word indexes of a `local` search.
 
 ### If you wrote your own `litestream.yml`
 

@@ -97,19 +97,25 @@ class Section(NamedTuple):
 
 
 @dataclass(frozen=True)
-class GitText:
-    """One file's content, cut where its headings are, with the status its own text states."""
+class GitFacts:
+    """What one file's content says about the file, with the status its own text states."""
 
     file: GitFile
     title: str
     status: Status | None
     status_day: date | None
-    sections: tuple[Section, ...]
 
     @property
     def tags(self) -> list[str]:
         named = [f"{PROJECT_TAG}{self.file.project}", f"{KIND_TAG}{self.file.kind}"]
         return named if self.status is None else [*named, f"{STATUS_TAG}{self.status}"]
+
+
+@dataclass(frozen=True)
+class GitText(GitFacts):
+    """One file's content, cut where its headings are."""
+
+    sections: tuple[Section, ...]
 
 
 class LastChange(NamedTuple):
@@ -169,6 +175,30 @@ def last_change(checkout: Checkout, path: str) -> Result[LastChange, CheckoutUna
     if not committed:
         return Failure(CheckoutUnavailable(f"No commit of {checkout.project.name} names {path}."))
     return Success(LastChange(git_sha, datetime.fromisoformat(committed).astimezone(UTC).date()))
+
+
+def replacements(checkout: Checkout) -> Result[str, CheckoutUnavailable]:
+    """What `git replace` swaps in this repository, or "". Git then gives another content for the
+    same id, so only the two together say what a file holds."""
+    named = "--format=%(refname) %(objectname)"
+    return _git(checkout.folder, "for-each-ref", named, "refs/replace/").map(
+        lambda listing: listing.decode().strip()
+    )
+
+
+def cut_history(checkout: Checkout) -> Result[str, CheckoutUnavailable]:
+    """Where a shallow clone or a graft ends history early, or "". Deepening a clone changes a
+    file's last change while the commit stays the same."""
+    places = _git(
+        checkout.folder, "rev-parse", "--git-path", "shallow", "--git-path", "info/grafts"
+    )
+    return places.map(
+        lambda names: "\n".join(
+            place.read_text("utf-8", "replace").strip()
+            for name in names.decode().splitlines()
+            if (place := checkout.folder / name).is_file()
+        ).strip()
+    )
 
 
 def _stated_status(text: str) -> tuple[Status | None, date | None]:
