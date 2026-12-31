@@ -72,63 +72,52 @@ class _FakeResponse:
         return self.payload
 
 
-def test_gemini_pins_four_attempts_and_honours_retry_delay() -> None:
-    sleeps: list[float] = []
-    calls = 0
+def _slow_down_body(retry_delay: str) -> dict[str, object]:
+    return {"error": {"message": "slow down", "details": [{"retryDelay": retry_delay}]}}
+
+
+class _Server:
+    """A Gemini stand-in that answers every request the same way and counts them."""
+
+    def __init__(self, status: int, payload: object) -> None:
+        self.calls = 0
+        self._status = status
+        self._payload = payload
 
     def post(
-        url: str, *, headers: dict[str, str], json: dict[str, object], timeout: int
+        self, url: str, *, headers: dict[str, str], json: dict[str, object], timeout: int
     ) -> _FakeResponse:
         del url, headers, json, timeout
-        nonlocal calls
-        calls += 1
-        return _FakeResponse(
-            429,
-            {"error": {"message": "slow down", "details": [{"retryDelay": "15s"}]}},
-            {},
-        )
+        self.calls += 1
+        return _FakeResponse(self._status, self._payload, {})
 
-    client = GeminiClient(api_key="test", post=post, sleep=sleeps.append)
+
+def test_gemini_pins_four_attempts_and_honours_retry_delay() -> None:
+    sleeps: list[float] = []
+    server = _Server(429, _slow_down_body("15s"))
+    client = GeminiClient(api_key="test", post=server.post, sleep=sleeps.append)
     result = count_tokens(client, "gemini-3.6-flash", text="hello")
-    assert calls == 4
+    assert server.calls == 4
     assert len(sleeps) == 3
     assert all(wait >= 15.0 for wait in sleeps)
     assert not isinstance(result, int)
 
-    rejected_calls = 0
 
-    def reject(
-        url: str, *, headers: dict[str, str], json: dict[str, object], timeout: int
-    ) -> _FakeResponse:
-        del url, headers, json, timeout
-        nonlocal rejected_calls
-        rejected_calls += 1
-        return _FakeResponse(400, {"error": {"message": "bad request"}}, {})
-
+def test_gemini_does_not_retry_a_rejected_request() -> None:
+    rejecting = _Server(400, {"error": {"message": "bad request"}})
     rejected = count_tokens(
-        GeminiClient(api_key="test", post=reject, sleep=lambda _: None), "m", text="x"
+        GeminiClient(api_key="test", post=rejecting.post, sleep=lambda _: None), "m", text="x"
     )
-    assert rejected_calls == 1
+    assert rejecting.calls == 1
     assert not isinstance(rejected, int)
     assert not rejected.retryable
 
-    too_long_calls = 0
 
-    def too_long(
-        url: str, *, headers: dict[str, str], json: dict[str, object], timeout: int
-    ) -> _FakeResponse:
-        del url, headers, json, timeout
-        nonlocal too_long_calls
-        too_long_calls += 1
-        return _FakeResponse(
-            429,
-            {"error": {"message": "slow down", "details": [{"retryDelay": "120s"}]}},
-            {},
-        )
-
+def test_gemini_stops_when_the_server_asks_for_a_wait_beyond_the_cap() -> None:
+    too_long = _Server(429, _slow_down_body("120s"))
     long_sleeps: list[float] = []
     _ = count_tokens(
-        GeminiClient(api_key="test", post=too_long, sleep=long_sleeps.append), "m", text="x"
+        GeminiClient(api_key="test", post=too_long.post, sleep=long_sleeps.append), "m", text="x"
     )
-    assert too_long_calls == 1
+    assert too_long.calls == 1
     assert long_sleeps == []
