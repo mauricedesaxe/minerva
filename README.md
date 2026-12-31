@@ -29,7 +29,7 @@ Prices are as of December 2026. `index` and a search by meaning send text to bot
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/lazar-library@v0.4.0
+uv tool install git+https://github.com/mauricedesaxe/minerva@v0.4.0
 mkdir -p ~/library
 export LAZAR_LIBRARY_DATA_DIR=~/library
 ```
@@ -167,7 +167,7 @@ A second store on one computer needs a backup folder of its own and, on macOS, a
 One computer keeps the file and serves it over [MCP](https://modelcontextprotocol.io). Every other computer, person and agent uses it from there.
 
 ```sh
-uv tool install "lazar-library[serve] @ git+https://github.com/mauricedesaxe/lazar-library@v0.4.0"
+uv tool install "lazar-library[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.4.0"
 lazar-library access add ada
 lazar-library access add research-bot --agent
 lazar-library serve
