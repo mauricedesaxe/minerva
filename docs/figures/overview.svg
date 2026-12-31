@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 492" width="680" height="492" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 372" width="680" height="372" role="img" aria-labelledby="t d">
   <title id="t">How Lazar Library works</title>
-  <desc id="d">You, a script or an AI agent save notes into library.sqlite3 on your computer. Decisions and specs stay in your Git repositories. A search by word reads both on your computer. For a search by meaning, index sends changed text to Gemini, and TurboPuffer finds the closest. A note comes back whole; a Git file comes back as its path, section and commit.</desc>
+  <desc id="d">You, a script or an AI agent save notes into library.sqlite3 on your computer. A search by word reads them on your computer. For a search by meaning, index sends changed text to Gemini, and TurboPuffer finds the closest. A note comes back whole.</desc>
   <style>
     :root { color-scheme: light dark; --plate: #edf3f0; --ink: #1b2925; --muted: #51635c; --card: #fff; --line: #b9cbc3; --rule: #c4485a; --mint: #17795a; --mint-fill: #d2ebdf; --amber: #8f5600; --amber-fill: #f9e8c8; --blue: #245f98; --blue-fill: #dbe8f5; }
     @media (prefers-color-scheme: dark) { :root { --plate: #15201c; --ink: #e5efeb; --muted: #a3b7af; --card: #22302b; --line: #465c53; --rule: #e58592; --mint: #63cfa5; --mint-fill: #1e4536; --amber: #f2ba63; --amber-fill: #45351a; --blue: #8dbdec; --blue-fill: #20384f; } }
@@ -15,19 +15,19 @@
     .go { fill: none; stroke: var(--ink); stroke-width: 2; } .dash { stroke-dasharray: 5 5; }
     .none { fill: none; }
   </style>
-  <rect x="0" y="0" width="680" height="492" rx="12" class="plate"/>
+  <rect x="0" y="0" width="680" height="372" rx="12" class="plate"/>
   <text x="24" y="34" class="b mint">On your computer, with no account</text>
-  <rect x="24" y="96" width="132" height="150" rx="8" class="card"/>
-  <text x="40" y="122">You, a script</text>
-  <text x="40" y="142">or an AI agent</text>
-  <path d="M24 156H156" class="faint"/>
-  <text x="40" y="180" class="m">put</text>
-  <text x="40" y="202" class="m">get, list</text>
-  <text x="40" y="224" class="m">search</text>
+  <rect x="24" y="56" width="132" height="150" rx="8" class="card"/>
+  <text x="40" y="82">You, a script</text>
+  <text x="40" y="102">or an AI agent</text>
+  <path d="M24 116H156" class="faint"/>
+  <text x="40" y="140" class="m">put</text>
+  <text x="40" y="162" class="m">get, list</text>
+  <text x="40" y="184" class="m">search</text>
   <path d="M156 118H226" class="go"/>
   <path d="M217 112L226 118L217 124" class="go"/>
   <text x="191" y="108" class="s mid">save</text>
-  <rect x="228" y="52" width="216" height="268" rx="10" class="none faint"/>
+  <rect x="228" y="52" width="216" height="148" rx="10" class="none faint"/>
   <rect x="262" y="66" width="148" height="40" rx="4" class="card"/>
   <rect x="254" y="75" width="164" height="40" rx="4" class="card"/>
   <rect x="246" y="84" width="180" height="40" rx="4" class="card"/>
@@ -37,48 +37,33 @@
   <text x="336" y="130" class="m mid">library.sqlite3</text>
   <text x="336" y="158" class="s mid">Your notes and records,</text>
   <text x="336" y="174" class="s mid">with every version</text>
-  <rect x="252" y="208" width="18" height="34" rx="2" class="fb faint"/>
-  <rect x="276" y="200" width="18" height="42" rx="2" class="fb faint"/>
-  <rect x="300" y="212" width="18" height="30" rx="2" class="fb faint"/>
-  <rect x="324" y="204" width="18" height="38" rx="2" class="fb faint"/>
-  <rect x="348" y="198" width="18" height="44" rx="2" class="fb faint"/>
-  <rect x="372" y="210" width="18" height="32" rx="2" class="fb faint"/>
-  <rect x="396" y="202" width="18" height="40" rx="2" class="fb faint"/>
-  <rect x="238" y="242" width="196" height="68" rx="6" class="fb"/>
-  <text x="336" y="264" class="mid b">Your Git repositories</text>
-  <text x="336" y="284" class="s mid">Decisions and specs</text>
-  <text x="336" y="301" class="s mid">stay here</text>
-  <path d="M444 172H508" class="go"/>
-  <path d="M499 166L508 172L499 178" class="go"/>
-  <text x="476" y="162" class="s mid">by word</text>
-  <rect x="510" y="80" width="146" height="196" rx="8" class="card"/>
-  <text x="526" y="106" class="b">The answer</text>
-  <path d="M510 118H656" class="rule"/>
-  <text x="526" y="142">A note comes</text>
-  <text x="526" y="161">back whole.</text>
-  <text x="526" y="191">A Git file comes</text>
-  <text x="526" y="210">back as a path,</text>
-  <text x="526" y="229">a section and</text>
-  <text x="526" y="248">a commit.</text>
-  <rect x="24" y="350" width="632" height="124" rx="10" class="fa"/>
-  <text x="40" y="380" class="b amber">Search by meaning</text>
-  <text x="40" y="403" class="s">Optional. Needs two</text>
-  <text x="40" y="421" class="s">paid accounts. Text</text>
-  <text x="40" y="439" class="s">leaves your computer</text>
-  <text x="40" y="457" class="s">only here.</text>
-  <path d="M336 320V404" class="go"/>
-  <path d="M330 395L336 404L342 395" class="go"/>
-  <text x="326" y="342" class="m end">index</text>
-  <text x="346" y="342" class="s">only what changed</text>
-  <rect x="238" y="406" width="196" height="54" rx="6" class="card"/>
-  <text x="336" y="428" class="b mid">Gemini</text>
-  <text x="336" y="447" class="s mid">turns text into numbers</text>
-  <path d="M434 433H474" class="go"/>
-  <path d="M465 427L474 433L465 439" class="go"/>
-  <rect x="476" y="406" width="168" height="54" rx="6" class="card"/>
-  <text x="560" y="428" class="b mid">TurboPuffer</text>
-  <text x="560" y="447" class="s mid">finds the closest</text>
-  <path d="M602 406V278" class="go"/>
-  <path d="M596 287L602 278L608 287" class="go"/>
-  <text x="592" y="342" class="s end">by meaning</text>
+  <path d="M444 142H508" class="go"/>
+  <path d="M499 136L508 142L499 148" class="go"/>
+  <text x="476" y="132" class="s mid">by word</text>
+  <rect x="510" y="66" width="146" height="120" rx="8" class="card"/>
+  <text x="526" y="92" class="b">The answer</text>
+  <path d="M510 104H656" class="rule"/>
+  <text x="526" y="146">Your note,</text>
+  <text x="526" y="165">back whole.</text>
+  <rect x="24" y="230" width="632" height="124" rx="10" class="fa"/>
+  <text x="40" y="260" class="b amber">Search by meaning</text>
+  <text x="40" y="283" class="s">Optional. Needs two</text>
+  <text x="40" y="301" class="s">paid accounts. Text</text>
+  <text x="40" y="319" class="s">leaves your computer</text>
+  <text x="40" y="337" class="s">only here.</text>
+  <path d="M336 200V284" class="go"/>
+  <path d="M330 275L336 284L342 275" class="go"/>
+  <text x="326" y="222" class="m end">index</text>
+  <text x="346" y="222" class="s">only what changed</text>
+  <rect x="238" y="286" width="196" height="54" rx="6" class="card"/>
+  <text x="336" y="308" class="b mid">Gemini</text>
+  <text x="336" y="327" class="s mid">turns text into numbers</text>
+  <path d="M434 313H474" class="go"/>
+  <path d="M465 307L474 313L465 319" class="go"/>
+  <rect x="476" y="286" width="168" height="54" rx="6" class="card"/>
+  <text x="560" y="308" class="b mid">TurboPuffer</text>
+  <text x="560" y="327" class="s mid">finds the closest</text>
+  <path d="M602 286V188" class="go"/>
+  <path d="M596 197L602 188L608 197" class="go"/>
+  <text x="592" y="222" class="s end">by meaning</text>
 </svg>
