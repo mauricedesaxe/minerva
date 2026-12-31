@@ -27,6 +27,9 @@ lazar-library = "lazar_library.cli:main"
 dev = [
     "basedpyright==1.39.10",
     "httpx==0.28.1",
+    # Not run by tools/check.sh. The stricter linter run on each change takes mypy from .venv,
+    # where it sees these packages. Kept in the range returns supports for its mypy plugin.
+    "mypy==1.17.1",
     "pytest==9.0.3",
     "pyyaml==6.0.5",
     "ruff==0.16.10",
