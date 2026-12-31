@@ -40,8 +40,14 @@ from lazar_library.ranking import fuse, shared_words, without_filler
 from lazar_library.store_records_models import Record, RecordTag
 
 _RECORD_ID = "record:"
+MAX_HITS = 50
+"""The most hits a caller may ask for; the command line and the server refuse more."""
 _CANDIDATES_PER_HIT = 4
 """Rows asked for per hit wanted: chunks of one item collapse, and some no longer qualify."""
+_ROWS_PER_LIST = MAX_HITS * _CANDIDATES_PER_HIT
+"""Every search asks each list for the rows the largest one needs. Asking for fewer cut a list
+short where one file's sections filled it, so the same question ranked differently for five hits
+than for thirty, and the first five hits were not the first five of thirty."""
 
 
 class SearchMode(StrEnum):
@@ -171,7 +177,11 @@ def search(
     if not words and vector is None:
         words = text
     asked = _ask(
-        namespace, words=words, width=top_k * _CANDIDATES_PER_HIT, vector=vector, wanted=wanted
+        namespace,
+        words=words,
+        width=max(top_k * _CANDIDATES_PER_HIT, _ROWS_PER_LIST),
+        vector=vector,
+        wanted=wanted,
     )
     if isinstance(asked, Failure):
         return asked

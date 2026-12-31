@@ -24,7 +24,7 @@ from lazar_library.namespace import ContentNamespace
 from lazar_library.providers import PROVIDERS, Providers, connect
 from lazar_library.runs import embed_query, index_all, index_lock
 from lazar_library.saving import put_record
-from lazar_library.search import SearchMode
+from lazar_library.search import MAX_HITS, SearchMode
 from lazar_library.serving import command as serving
 from lazar_library.serving.callers import CallerName
 from lazar_library.serving.options import ServeOptions
@@ -118,7 +118,7 @@ class Search(SearchFilters, Verb):
 
     query: str = Field(min_length=1, max_length=1000)
     mode: SearchMode = SearchMode.SEMANTIC
-    top_k: int = Field(default=10, ge=1, le=50)
+    top_k: int = Field(default=10, ge=1, le=MAX_HITS)
     max_usd: Decimal = Field(default=Decimal("0.01"), gt=0)
 
     @override
