@@ -1,0 +1,86 @@
+# Share the library with other computers and people
+
+The [README](../README.md#share-it-with-other-computers-and-people) shows how to install and start the server. This page is about reaching it, who may call, what it costs and keeping it running.
+
+## Reach it from another computer
+
+A token travels with each call, so the connection has to be encrypted. Pick one:
+
+- **Tailscale.** Leave the server on 127.0.0.1 and run `tailscale serve --bg 8000` beside it. Your tailnet then reaches it at `https://COMPUTER.TAILNET.ts.net/mcp`.
+- **Another VPN that encrypts.** Listen on the computer's address in it, such as `lazar-library serve --host 10.0.0.5`.
+- **A public server.** Leave the server on 127.0.0.1, and put a proxy with an HTTPS certificate in front.
+
+`serve` refuses to listen on any address but this computer's own until someone has a token.
+
+Then give the address and the token to your MCP client. Many read a file like this:
+
+```json
+{
+  "mcpServers": {
+    "library": {
+      "type": "http",
+      "url": "https://COMPUTER.TAILNET.ts.net/mcp",
+      "headers": { "Authorization": "Bearer TOKEN" }
+    }
+  }
+}
+```
+
+The server has six tools: `save`, `read`, `list`, `search`, `versions` and `index_status`. `GET /health` answers `{"status": "ok"}` without a token, and says nothing else.
+
+A program on the same computer can start the server itself with `lazar-library serve --stdio`. That way needs no token, because whoever can start it can already read the file. Its saves are recorded under `local`, like the command's.
+
+## Who may call
+
+- **Each save names who made it** in `saved_by`, from the token. No one can save under another name. `author` is still yours to fill in, for whoever wrote the content.
+- **Request keys are your own.** The same key from two people is two saves.
+- **`access remove NAME` takes hold at the next call.** The name is never given out again, so old saves keep meaning the same person.
+- **`access add NAME --new-token`** replaces the token of the same person or agent, and stops the old one.
+
+Who may call is kept in `library.server.sqlite3`, beside the store and outside its backup. So restoring old notes never lets a removed person back in. Do not copy that file back from an old copy of the folder. If you lose it, nobody can call until you add them again: use `--new-token` for a name that has saved before, and do not add anyone you had removed.
+
+## What it costs
+
+Your keys stay on the server, and callers never see them. With both accounts [set up](../README.md#settings), the server indexes new saves by itself within seconds, and `search` matches meaning unless the caller picks another `mode`. Without them, `search` matches words. With only TurboPuffer set up, `keyword` searches an index that somebody else fills.
+
+`--max-usd-per-day` holds what the server pays Gemini in one day (UTC), for indexing and searches together. It is $1.00 by default. A tenth is kept for searches. Each request is counted just before it is sent, and taken off again if Gemini refuses it. When it is used up, new saves wait for the next day, a search by meaning says so, and searches by word go on. TurboPuffer's charges and your own `index` runs are outside that limit.
+
+## Git files on a server
+
+If you [declare Git projects](../README.md#add-your-own-kinds-and-collections), the server reads them from its own clones, so clone each one into the `root` folder first. A bare clone is enough:
+
+```sh
+git clone --bare https://github.com/example/teahouse ~/projects/teahouse
+```
+
+- With a bare clone, set the project's `ref` to `refs/heads/main`. In a normal clone, use `refs/remotes/origin/main`.
+- The server fetches that one branch every five minutes. `--fetch-minutes` changes it, and 0 turns it off. It never moves a branch you have checked out.
+- A result from Git names the commit that was searched and when it was last fetched. If a fetch fails, the time stays at the last one that worked, and `fetch_failed_at` says so.
+
+The server uses your own Git sign-in, and never asks for a password.
+
+## Your own kinds, collections and apps
+
+A program that [adds its own](../README.md#add-your-own-kinds-and-collections) has `serve` and `access` too, with its kinds and collections in the tools. To run the server inside your own web app, serve `lazar_library.serving.server.create_app`.
+
+## Keep the server running
+
+Any service manager can. With systemd, put your variables in `~/.config/lazar-library.env`, one `NAME=value` per line, and run `chmod 600` on it. Then save this as `~/.config/systemd/user/lazar-library.service`:
+
+```ini
+[Service]
+EnvironmentFile=%h/.config/lazar-library.env
+ExecStart=%h/.local/bin/lazar-library serve
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user enable --now lazar-library
+loginctl enable-linger
+```
+
+Run one server for each store. You can go on using the command on that computer while it runs. Stop the server before a restore.

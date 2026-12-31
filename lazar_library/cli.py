@@ -25,6 +25,9 @@ from lazar_library.providers import PROVIDERS, Providers, connect
 from lazar_library.runs import embed_query, index_all, index_lock
 from lazar_library.saving import put_record
 from lazar_library.search import SearchMode
+from lazar_library.serving import command as serving
+from lazar_library.serving.callers import CallerName
+from lazar_library.serving.options import ServeOptions
 from lazar_library.store_records import RecordInput, get, list_records
 
 if TYPE_CHECKING:
@@ -220,6 +223,38 @@ class BackupRun(Verb):
         return Failure(_one_line(refused))
 
 
+class Serve(ServeOptions, Verb):
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        return serving.serve(host.library, host.settings, providers=host.providers, options=self)
+
+
+class AccessAdd(Verb):
+    name: CallerName
+    agent: bool = False
+    new_token: bool = False
+
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        return serving.add(
+            host.library, host.settings, name=self.name, agent=self.agent, new_token=self.new_token
+        )
+
+
+class AccessList(Verb):
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        return serving.list_callers(host.library, host.settings)
+
+
+class AccessRemove(Verb):
+    name: CallerName
+
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        return serving.remove(host.library, host.settings, name=self.name)
+
+
 def _backup(host: Host, *, needs_store: bool) -> _Wired:
     from lazar_library.backup_cli import command_dependencies
 
@@ -246,6 +281,10 @@ VERBS: dict[str, type[Verb]] = {
     "index": Index,
     "backup": Backup,
     "backup run": BackupRun,
+    "serve": Serve,
+    "access add": AccessAdd,
+    "access list": AccessList,
+    "access remove": AccessRemove,
 }
 
 
@@ -271,6 +310,8 @@ def main(
 def _answer(result: Result[object, str]) -> int:
     if isinstance(result, Failure):
         return _refuse(result.failure())
+    if result.unwrap() is None:
+        return 0
     _ = sys.stdout.write(f"{json.dumps(result.unwrap(), ensure_ascii=False, indent=2)}\n")
     return 0
 
@@ -328,7 +369,42 @@ def _parser() -> argparse.ArgumentParser:
         "--rebuild", action="store_true", help="send every record again, as after a restore"
     )
     _add_backup(verbs.add_parser("backup", help="copy the store to S3 storage, and restore it"))
+    _add_serve(verb("serve", "share the store over MCP with other computers, people and agents"))
+    _add_access(verbs.add_parser("access", help="say who may call the server"))
     return parser
+
+
+def _add_serve(parser: argparse.ArgumentParser) -> None:
+    _ = parser.add_argument("--host", help="the address to listen on; 127.0.0.1 by default")
+    _ = parser.add_argument("--port", help="8000 by default")
+    _ = parser.add_argument(
+        "--stdio", action="store_true", help="talk to the one program that started it"
+    )
+    _ = parser.add_argument(
+        "--max-usd-per-day", help="the most it may pay Gemini in a day (UTC); 1.00 by default"
+    )
+    _ = parser.add_argument(
+        "--fetch-minutes", help="how often it fetches the Git clones; 5 by default, 0 for never"
+    )
+
+
+def _add_access(parser: argparse.ArgumentParser) -> None:
+    operations = parser.add_subparsers(metavar="operation", required=True)
+
+    def operation(name: str, about: str) -> argparse.ArgumentParser:
+        added = operations.add_parser(name, help=about, argument_default=argparse.SUPPRESS)
+        added.set_defaults(command=f"access {name}")
+        return added
+
+    adding = operation("add", "give a person or an agent a token, shown once")
+    _ = adding.add_argument("name", help="lowercase, such as ada or ada.laptop")
+    _ = adding.add_argument("--agent", action="store_true", help="it is an agent, not a person")
+    _ = adding.add_argument(
+        "--new-token", action="store_true", help="replace the token of the same person or agent"
+    )
+    _ = operation("list", "show everyone who was given a token")
+    removing = operation("remove", "refuse someone from their next call on, for good")
+    _ = removing.add_argument("name")
 
 
 def _add_backup(parser: argparse.ArgumentParser) -> None:
