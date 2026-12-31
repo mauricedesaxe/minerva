@@ -211,6 +211,9 @@ Your tables can share the file. Give `Library` a `Schema` that names your [Alemb
 
 - `env.py` imports `run_revisions` from `lazar_library.migrations.runner` and calls it.
 - Your first revision runs `op.execute` on each statement in `lazar_library.library_tables.LIBRARY_TABLES`, then creates your tables.
+- A later revision runs each statement in `CALLERS`, from the same module. It adds who made each save.
+
+Before you move an app from 0.3 to 0.4.0, add that revision and name it as your newest. The key of `requests` is now `caller` and `request_key` together.
 
 [`tests/host_migrations`](tests/host_migrations) is a working example. The library refuses a store whose schema it does not know, so it never changes another program's file.
 

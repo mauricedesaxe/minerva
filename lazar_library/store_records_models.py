@@ -26,6 +26,8 @@ class Record(Base):
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[str] = mapped_column(Text, nullable=False)
     deleted_at: Mapped[str | None] = mapped_column(Text)
+    saved_by: Mapped[str | None] = mapped_column(Text)
+    """Who made the current version. None when a version before 0.4.0 saved it."""
 
 
 class RecordTag(Base):
@@ -46,6 +48,7 @@ class RecordVersion(Base):
 class StoreRequest(Base):
     __tablename__ = "requests"
 
+    caller: Mapped[str] = mapped_column(Text, primary_key=True)
     request_key: Mapped[str] = mapped_column(Text, primary_key=True)
     argument_digest: Mapped[str] = mapped_column(Text, nullable=False)
     record_id: Mapped[int] = mapped_column(ForeignKey("records.id"), nullable=False)

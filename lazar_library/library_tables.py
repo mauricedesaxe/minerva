@@ -1,6 +1,7 @@
 """The eight tables the library reads and writes, as SQLite stores their definitions.
 
-A host with its own tables runs each statement in its first revision. The text never
+A host with its own tables runs each statement of `LIBRARY_TABLES` in its first revision, and each
+of `CALLERS` in the revision with which it takes version 0.4.0. The text never
 changes, spacing included: every store's schema is compared with it character by character, so an
 edit would make each existing store look damaged. A later change belongs in a new
 revision.
@@ -78,3 +79,23 @@ LIBRARY_TABLES = (
     + "\tPRIMARY KEY (content_sha256, model)\n"
     + ")",
 )
+
+CALLERS = (
+    "ALTER TABLE records ADD COLUMN saved_by TEXT",
+    "ALTER TABLE requests RENAME TO requests_without_callers",
+    "CREATE TABLE requests (\n"
+    + "\tcaller TEXT NOT NULL, \n"
+    + "\trequest_key TEXT NOT NULL, \n"
+    + "\targument_digest TEXT NOT NULL, \n"
+    + "\trecord_id INTEGER NOT NULL, \n"
+    + "\toutcome TEXT NOT NULL, \n"
+    + "\tPRIMARY KEY (caller, request_key), \n"
+    + "\tFOREIGN KEY(record_id) REFERENCES records (id)\n"
+    + ")",
+    "INSERT INTO requests (caller, request_key, argument_digest, record_id, outcome) "
+    + "SELECT 'local', request_key, argument_digest, record_id, outcome "
+    + "FROM requests_without_callers",
+    "DROP TABLE requests_without_callers",
+)
+"""Who made each save, and request keys kept apart per caller. The keys that were there belong to
+this computer's own commands, so their retries still match."""
