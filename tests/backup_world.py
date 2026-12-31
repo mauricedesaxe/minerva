@@ -85,28 +85,47 @@ class FakeBucket:
 
 
 class FakeLaunchd:
-    """launchd for one agent: `print` succeeds while it is loaded."""
+    """launchd for one agent: `print` succeeds while it is loaded. After a bootout the old process
+    takes `exit_takes` seconds of `sleep` to end, and until then launchd still lists the job and
+    refuses a bootstrap, as macOS 15.8 does."""
 
     def __init__(self) -> None:
         self.loaded: bool = False
         self.calls: list[str] = []
         self.refuse: dict[str, Ran] = {}
         self.before: Callable[[str], None] = lambda _verb: None
+        self.exit_takes: float = 0.0
+        self.clock: float = 0.0
+        self._ends: float = 0.0
+
+    def sleep(self, seconds: float) -> None:
+        self.clock += seconds
+
+    @property
+    def ending(self) -> bool:
+        return self.clock < self._ends
+
+    @property
+    def listed(self) -> bool:
+        return self.loaded or self.ending
 
     def __call__(self, argv: Sequence[str]) -> Ran:
         verb = argv[0]
         self.before(verb)
         self.calls.append(verb)
         if verb == "print":
-            return Ran(0 if self.loaded else 113, "")
+            return Ran(0 if self.listed else 113, "")
         if verb in self.refuse:
             return self.refuse[verb]
         if verb == "bootstrap":
             assert Path(argv[2]).is_file(), "launchd loads a plist that exists"
+            if self.ending:
+                return Ran(5, "Bootstrap failed: 5: Input/output error")
             self.loaded = True
             return Ran(0, "")
         if verb == "bootout":
             self.loaded = False
+            self._ends = self.clock + self.exit_takes
             return Ran(0, "")
         raise AssertionError(f"unexpected launchctl {argv}")
 
@@ -162,7 +181,7 @@ class World:
             bucket=self.bucket.operations,
             query=lambda _path, route: self.replies.get(route, Failure("no reply")),
             now=lambda: self.clock,
-            sleep=lambda _seconds: None,
+            sleep=self.launchd.sleep,
             archive=archive,
             log=self.logged.append,
         )
