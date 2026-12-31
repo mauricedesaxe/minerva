@@ -6,6 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
 from lazar_library.filters import SearchFilters
@@ -18,13 +19,14 @@ from lazar_library.metadata import GitKind, Status
 from lazar_library.saving import put_record
 from lazar_library.search import Answer, Catalog, GitHit, RecordHit, search
 from lazar_library.store import open_session
-from lazar_library.store_records import RecordInput
+from lazar_library.store_records import RecordInput, delete
 from lazar_library.store_records_models import Record, RecordVersion, StoreRequest
 from lazar_library.vectors import SearchIndex
+from lazar_library.workspaces import SHARED
 from tests.fakes import FakeGemini
 from tests.git_repository import Repository
 from tests.host import CATALOG, LIBRARY
-from tests.library_namespace import MemoryNamespace
+from tests.library_namespace import MemoryService
 
 DECISION = """# Keep search honest
 
@@ -45,7 +47,7 @@ def repository(tmp_path: Path) -> Repository:
 
 
 def _index(
-    namespace: MemoryNamespace,
+    namespace: MemoryService,
     home: GitHome,
     *,
     max_usd: str = "0.10",
@@ -53,13 +55,13 @@ def _index(
     model: str = DEFAULT_EMBEDDING_MODEL,
 ) -> GitOutcome:
     client = GeminiClient(api_key="test", post=gemini or FakeGemini(), sleep=lambda _: None)
-    target = SearchIndex(namespace, client, model=model, dims=4)
+    target = SearchIndex(namespace.index, client, model=model, dims=4)
     return index_git(target, home, max_usd=Decimal(max_usd)).unwrap()
 
 
 def _answer(
     session: Session,
-    namespace: MemoryNamespace,
+    namespace: MemoryService,
     *,
     home: GitHome,
     text: str,
@@ -67,7 +69,7 @@ def _answer(
 ) -> Answer:
     catalog = Catalog(CATALOG.searchable, home, repeats=CATALOG.repeats)
     return search(
-        session, namespace, catalog=catalog, text=text, top_k=10, filters=filters
+        session, namespace.index, catalog=catalog, text=text, top_k=10, filters=filters
     ).unwrap()
 
 
@@ -82,7 +84,7 @@ def _places(answer: Answer) -> list[tuple[str, str, IndexState]]:
 def test_a_decision_is_found_as_a_pointer_to_its_section(
     tmp_path: Path, repository: Repository
 ) -> None:
-    namespace, home = MemoryNamespace(), repository.home
+    namespace, home = MemoryService(), repository.home
     sha = repository.commit({"decisions/search.md": DECISION, "README.md": "typed failure index"})
     assert _index(namespace, home).projects["teapot"].indexed == 1
     with open_session(tmp_path) as store:
@@ -113,7 +115,7 @@ def test_a_projects_guide_comes_before_a_saved_post_that_matches_a_little_better
 ) -> None:
     """A live search for who fixes a red check on main put saved posts about CI in general above
     the project's own guide, which says who."""
-    namespace, home = MemoryNamespace(), repository.home
+    namespace, home = MemoryService(), repository.home
     guide = "# Fix forward\n\n## Red checks on main\nWhoever's push a red one names repairs it.\n"
     _ = repository.commit({"decisions/fix-forward.md": guide})
     _ = _index(namespace, home)
@@ -128,7 +130,7 @@ def test_a_projects_guide_comes_before_a_saved_post_that_matches_a_little_better
     with open_session(tmp_path) as store:
         session = store.session
         _ = put_record(session, post, collections=LIBRARY.collections, request_key="post").unwrap()
-        target = SearchIndex(namespace, client, dims=4)
+        target = SearchIndex(namespace.index, client, dims=4)
         _ = index_records(
             session, target, searchable=CATALOG.searchable, max_usd=Decimal("0.10")
         ).unwrap()
@@ -139,10 +141,68 @@ def test_a_projects_guide_comes_before_a_saved_post_that_matches_a_little_better
         assert isinstance(second, RecordHit)
 
 
+def test_workspaces_that_match_nothing_leave_a_guide_behind_a_better_note(
+    tmp_path: Path, repository: Repository
+) -> None:
+    """The guide lift weighs the ways the index ranked, by meaning and by words. Weighed by each
+    namespace asked, ten emptied workspaces lifted a guide that matched by meaning alone over a
+    note that matched both ways."""
+    namespace, home = MemoryService(), repository.home
+    _ = repository.commit({"decisions/deploys.md": "# Deploys\n\n## Friday\nNo deploys then.\n"})
+    _ = _index(namespace, home)
+    client = GeminiClient(api_key="test", post=FakeGemini(), sleep=lambda _: None)
+    target = SearchIndex(namespace.index, client, dims=4)
+    emptied = [f"team_{number}" for number in range(10)]
+    with open_session(tmp_path) as store:
+        session = store.session
+        for workspace in (SHARED, *emptied):
+            note = RecordInput(
+                collection="note",
+                key="research:retries",
+                title="Retries",
+                text=f"Retry the budget twice in {workspace}.",
+                data={"kind": "research"},
+            )
+            _ = put_record(
+                session,
+                note,
+                collections=LIBRARY.collections,
+                request_key=workspace,
+                workspace=workspace,
+            ).unwrap()
+        _ = index_records(session, target, searchable=CATALOG.searchable, max_usd=Decimal("1"))
+        for workspace in emptied:
+            _ = delete(
+                session,
+                "note",
+                key="research:retries",
+                request_key=f"gone-{workspace}",
+                workspace=workspace,
+            ).unwrap()
+        _ = index_records(session, target, searchable=CATALOG.searchable, max_usd=Decimal("1"))
+        [row] = [row for row in namespace.rows().values() if "in shared" in str(row["content"])]
+        near = TypeAdapter(list[float]).validate_python(row["vector"])
+
+        def kinds(filters: SearchFilters | None) -> list[type]:
+            catalog = Catalog(CATALOG.searchable, home, repeats=CATALOG.repeats)
+            answer = search(
+                session,
+                namespace.index,
+                catalog=catalog,
+                text="retry budget",
+                top_k=10,
+                vector=near,
+                filters=filters,
+            ).unwrap()
+            return [type(hit) for hit in answer.hits]
+
+        assert kinds(None) == kinds(SearchFilters(workspaces=(SHARED,))) == [RecordHit, GitHit]
+
+
 def test_a_search_follows_git_before_the_index_catches_up(
     tmp_path: Path, repository: Repository
 ) -> None:
-    namespace, home = MemoryNamespace(), repository.home
+    namespace, home = MemoryService(), repository.home
     _ = repository.commit(
         {"decisions/search.md": DECISION, "decisions/gone.md": "# Gone\n\nTyped failure notes."}
     )
@@ -175,7 +235,7 @@ def test_a_search_follows_git_before_the_index_catches_up(
 def test_a_missing_checkout_is_named_and_keeps_its_rows(
     tmp_path: Path, repository: Repository
 ) -> None:
-    namespace, home = MemoryNamespace(), repository.home
+    namespace, home = MemoryService(), repository.home
     _ = repository.commit({"decisions/search.md": DECISION})
     _ = _index(namespace, home)
     away = GitHome(tmp_path / "elsewhere", home.projects)
@@ -187,12 +247,12 @@ def test_a_missing_checkout_is_named_and_keeps_its_rows(
 
 
 def test_a_file_past_the_cap_waits_and_is_counted(repository: Repository) -> None:
-    namespace, home = MemoryNamespace(), repository.home
+    namespace, home = MemoryService(), repository.home
     _ = repository.commit({"decisions/search.md": DECISION})
     assert _index(namespace, home, max_usd="0.000001").projects["teapot"].waiting == 1
-    assert namespace.rows == {}
+    assert namespace.rows() == {}
     assert _index(namespace, home).projects["teapot"].waiting == 0
-    assert git_status(namespace, home).unwrap()["teapot"].waiting == 0
+    assert git_status(namespace.index, home).unwrap()["teapot"].waiting == 0
 
 
 def test_a_hash_or_status_line_inside_a_code_block_is_not_the_files_own(
@@ -217,7 +277,7 @@ Run ``` inline ``` marks.
 Publish the walrus package.
 """
     _ = repository.commit({"decisions/port.md": text})
-    namespace, home = MemoryNamespace(), repository.home
+    namespace, home = MemoryService(), repository.home
     _ = _index(namespace, home)
     with open_session(tmp_path) as store:
         for words, heading in (("walrus package", "Release"), ("comment about caching", "Build")):
@@ -246,7 +306,7 @@ def test_an_edited_file_sends_gemini_only_its_edited_section(
 ) -> None:
     """The ask to embed only what changed: a changed file pays only for its new or edited
     sections, so a long guide edited often stays cheap to keep indexed."""
-    namespace, home = MemoryNamespace(), repository.home
+    namespace, home = MemoryService(), repository.home
     _ = repository.commit({"decisions/guide.md": GUIDE})
     _ = _index(namespace, home)
     _ = repository.commit({"decisions/guide.md": GUIDE.replace("night map", "harbour map")})
@@ -266,14 +326,14 @@ def test_a_vector_is_reused_only_from_the_model_that_made_it(repository: Reposit
     """The ask to embed only what changed, kept safe: Git embeddings live only in the index, so a
     section whose row names another model, or none as rows of earlier versions do, is embedded
     again."""
-    namespace, home = MemoryNamespace(), repository.home
+    namespace, home = MemoryService(), repository.home
     _ = repository.commit({"decisions/guide.md": GUIDE})
     _ = _index(namespace, home)
     _ = repository.commit({"decisions/guide.md": GUIDE + "\n## Notes\nCheck the fog.\n"})
     gemini = FakeGemini()
     _ = _index(namespace, home, gemini=gemini, model="gemini-embedding-002")
     assert len(gemini.embedded) == 4
-    for row in namespace.rows.values():
+    for row in namespace.rows().values():
         del row["embedding_model"]
     _ = repository.commit({"decisions/guide.md": GUIDE})
     gemini = FakeGemini()

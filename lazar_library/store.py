@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache, partial
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import TypeAdapter
 from sqlalchemy import URL, Connection, Engine, create_engine, event
@@ -40,6 +41,14 @@ from lazar_library.store_schema import (
     first_difference,
     owned_schema,
     refuse_unknown_unversioned,
+)
+from lazar_library.store_upgrade import (
+    migration_connection,
+    record_columns,
+    set_pragmas,
+    sqlite_driver,
+    upgrade_by_revision,
+    upgrade_on_copy,
 )
 
 DB_FILE = "library.sqlite3"
@@ -125,7 +134,7 @@ def _pinned_store(
                 # as external, and its commits would then never reach SQLite.
                 connection.rollback()
             # Closed at once: an open cursor stays a statement in progress, which no commit passes.
-            _driver(connection).execute("PRAGMA journal_mode = WAL").close()
+            sqlite_driver(connection).execute("PRAGMA journal_mode = WAL").close()
             session = Session(bind=connection, expire_on_commit=False)
             try:
                 yield Store(session)
@@ -177,7 +186,7 @@ def write(session: Session) -> Generator[None]:
             units.depth -= 1
         return
     session.commit()
-    driver = _driver(connection)
+    driver = sqlite_driver(connection)
     started_at = driver.total_changes
     units.depth = 1
     try:
@@ -198,7 +207,7 @@ def one_moment(session: Session) -> Generator[None]:
     meanwhile. Inside a write unit that already holds, and what is pending is written first.
 
     It begins on the driver, below the guard, which still refuses every write."""
-    driver = _driver(_pinned(session))
+    driver = sqlite_driver(_pinned(session))
     if driver.in_transaction:
         session.flush()
         yield
@@ -243,7 +252,7 @@ def _engine(path: Path, *, existing: bool = False) -> Engine:
         if not isinstance(dbapi_connection, sqlite3.Connection):
             raise TypeError(f"expected a sqlite3 connection, got {type(dbapi_connection)}")
         dbapi_connection.isolation_level = None
-        _set_pragmas(dbapi_connection)
+        set_pragmas(dbapi_connection)
         arm(dbapi_connection, record)
 
     event.listen(engine, "connect", connect)
@@ -262,47 +271,11 @@ def _missing_store(path: Path, context: ExceptionContext) -> BaseException | Non
     return StoreUnavailable(f"no store at {path}")
 
 
-def _set_pragmas(connection: sqlite3.Connection) -> None:
-    """Settings of the connection alone, which leave the file as it is."""
-    _ = connection.execute("PRAGMA busy_timeout = 5000")
-    _ = connection.execute("PRAGMA foreign_keys = ON")
-
-
 def _pinned(session: Session) -> Connection:
     bind = session.bind
     if not isinstance(bind, Connection):
         raise TypeError(f"expected a Session bound to one Connection, got {type(bind)}")
     return bind
-
-
-def _driver(connection: Connection) -> sqlite3.Connection:
-    driver = connection.connection.dbapi_connection
-    if not isinstance(driver, sqlite3.Connection):
-        raise TypeError(f"expected a sqlite3 connection, got {type(driver)}")
-    return driver
-
-
-@contextmanager
-def migration_connection(database: str) -> Generator[Connection]:
-    """One connection with driver autocommit and no write guard, so `BEGIN IMMEDIATE` is the only
-    transaction. `database` is a path, or empty for a private in-memory store.
-
-    It never sets WAL: that rewrites the file's header, and this connection is the one that finds
-    out whether the file is another program's."""
-    engine = create_engine(URL.create("sqlite+pysqlite", database=database))
-
-    def connect(dbapi_connection: DBAPIConnection, _record: ConnectionPoolEntry) -> None:
-        if not isinstance(dbapi_connection, sqlite3.Connection):
-            raise TypeError(f"expected a sqlite3 connection, got {type(dbapi_connection)}")
-        dbapi_connection.isolation_level = None
-        _set_pragmas(dbapi_connection)
-
-    event.listen(engine, "connect", connect)
-    try:
-        with engine.connect() as connection:
-            yield connection
-    finally:
-        engine.dispose()
 
 
 _SCHEMA_ROWS = TypeAdapter(list[SchemaObject])
@@ -312,7 +285,7 @@ def copy_committed(path: Path, target: Path) -> None:
     """Copy the store's last committed state, which a writer holding the lock does not block."""
     with file_connection(path) as source, file_connection(target) as copy:
         try:
-            _driver(source).backup(_driver(copy))
+            sqlite_driver(source).backup(sqlite_driver(copy))
         except sqlite3.Error as error:
             raise StoreUnavailable(f"copying the store failed ({error})") from error
 
@@ -326,24 +299,46 @@ def adopt(
     a concurrent opener cannot upgrade twice. The upgraded schema must hash like a fresh store at
     the head before it commits, because a revision edited after it shipped leaves older stores with
     DDL the current text never produces. `before_upgrade` runs under the lock, so a copy it makes
-    misses no write, and what it raises stops the upgrade."""
+    misses no write, and what it raises stops the upgrade. An upgrade that still has to give
+    `records` the workspace column the head has goes in three transactions on a copy instead
+    (`store_upgrade`), a new store's included."""
     if version_state(connection, schema).is_at_head(schema):
+        return
+    if "workspace" in _fresh(schema).record_columns - record_columns(connection):
+        upgrade_on_copy(
+            connection,
+            driver=sqlite_driver(connection),
+            schema=schema,
+            behind=partial(_behind, connection, schema=schema, before_upgrade=before_upgrade),
+            check=partial(_check_fingerprint, schema=schema),
+        )
         return
     from lazar_library.migrations.runner import upgrade
 
     _ = connection.exec_driver_sql("BEGIN IMMEDIATE")
     try:
-        if version_state(connection, schema).is_at_head(schema):
+        if _behind(connection, schema=schema, before_upgrade=before_upgrade) is None:
             connection.rollback()
             return
-        if before_upgrade is not None:
-            before_upgrade()
         upgrade(connection, schema.migrations, revision=schema.head)
         _check_fingerprint(connection, schema)
         connection.commit()
     except BaseException:
         connection.rollback()
         raise
+
+
+def _behind(
+    connection: Connection, *, schema: Schema, before_upgrade: Callable[[], None] | None
+) -> str | None:
+    """Under the write lock: the store's revision, `base` for one with none yet, or None when
+    another opener already upgraded it. `before_upgrade` runs only when there is an upgrade to run."""
+    state = version_state(connection, schema)
+    if state.is_at_head(schema):
+        return None
+    if before_upgrade is not None:
+        before_upgrade()
+    return "base" if state.revisions is None else state.revisions[0]
 
 
 def adopt_file(path: Path, schema: Schema) -> None:
@@ -375,7 +370,7 @@ def _refuse_unrestorable(connection: Connection, schema: Schema) -> None:
 
 
 def _check_fingerprint(connection: Connection, schema: Schema) -> None:
-    expected = _fresh_schema(schema)
+    expected = _fresh(schema).objects
     actual = schema_objects(connection)
     if fingerprint(actual) == fingerprint(expected):
         return
@@ -405,17 +400,21 @@ def version_state(connection: Connection, schema: Schema) -> VersionState:
     return VersionState(tuple(_REVISION_ROWS.validate_python(list(revisions))), user_version)
 
 
-@cache
-def _fresh_schema(schema: Schema) -> list[SchemaObject]:
-    """The schema an empty in-memory store has at the head. Cached, so a process compares many
-    stores against one upgrade."""
-    from lazar_library.migrations.runner import upgrade
+class Fresh(NamedTuple):
+    """What an empty store has at the head: its schema, and the columns of its `records`."""
 
+    objects: list[SchemaObject]
+    record_columns: frozenset[str]
+
+
+@cache
+def _fresh(schema: Schema) -> Fresh:
+    """An empty in-memory store brought to the head as an upgrade runs, in one transaction or, for
+    the `records` rebuild, three, so revisions that fill `records` before it work here too. Cached,
+    so a process compares many stores against one upgrade."""
     with migration_connection("") as connection:
-        _ = connection.exec_driver_sql("BEGIN IMMEDIATE")
-        upgrade(connection, schema.migrations, revision=schema.head)
-        connection.commit()
-        return schema_objects(connection)
+        upgrade_by_revision(connection, schema=schema, current="base")
+        return Fresh(schema_objects(connection), record_columns(connection))
 
 
 def schema_objects(connection: Connection) -> list[SchemaObject]:

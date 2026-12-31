@@ -38,8 +38,9 @@ from lazar_library.serving.tools import Tools
 from lazar_library.store import DB_FILE, copy_committed
 from lazar_library.store_records import RecordInput, get, versions
 from lazar_library.vectors import SearchIndex
+from lazar_library.workspaces import SHARED
 from tests.fakes import FakeGemini, FakeResponse
-from tests.library_namespace import MemoryNamespace
+from tests.library_namespace import MemoryService
 from tests.served import TEA, Caller, Json, serving, token_for
 
 CALLS: dict[str, Json] = {
@@ -296,10 +297,10 @@ def test_a_save_is_recorded_under_its_caller_whoever_it_claims_to_be(tmp_path: P
             saved = caller.call(tokens[name], "save", arguments=note | words | unique, **headers)
             assert saved.failed == (claim in REFUSED), claim
             with Library().session(tmp_path) as session:
-                numbers, _ = versions(session, "note", key=key)
+                numbers, _ = versions(session, "note", key=key, workspace=SHARED)
                 makers: list[JsonValue] = []
                 for one in reversed(numbers):
-                    kept = get(session, "note", key=key, version=one)
+                    kept = get(session, "note", key=key, version=one, workspace=SHARED)
                     assert kept is not None
                     makers.append(kept["saved_by"])
             assert makers == [
@@ -391,12 +392,14 @@ def test_no_order_of_searches_index_runs_and_crashes_passes_the_daily_limit(
         _ = shutil.copytree(start, data_dir)
         file = beside(data_dir, DB_FILE)
         budget = DailyBudget(file, limit, lambda: today)
-        gemini, clones, rows = _CountedGemini(), Clones(library.git, file), MemoryNamespace()
-        target = SearchIndex(rows, GeminiClient("gemini-key", post=gemini, sleep=lambda _: None))
+        gemini, clones, rows = _CountedGemini(), Clones(library.git, file), MemoryService()
+        target = SearchIndex(
+            rows.index, GeminiClient("gemini-key", post=gemini, sleep=lambda _: None)
+        )
         background = Background(
             library, data_dir, clones=clones, indexing=Indexing(target, budget), fetch_seconds=0
         )
-        tools = Tools(library, data_dir, clones, budget, rows, target, background)
+        tools = Tools(library, data_dir, clones, budget, rows.index, target, background)
         waiting = 0
         for step, (call, outcome) in enumerate(order):
             gemini.outcome, gemini.tries = outcome, 0

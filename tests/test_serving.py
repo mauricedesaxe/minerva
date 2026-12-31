@@ -21,7 +21,7 @@ import httpx
 import pytest
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue, TypeAdapter
 
 from lazar_library.cli import main
 from lazar_library.collections import Collection
@@ -32,9 +32,11 @@ from lazar_library.serving.save_queue import SaveQueue
 from lazar_library.serving.server_file import beside
 from lazar_library.store import DB_FILE
 from lazar_library.store_records import RecordInput, get, versions
+from lazar_library.workspaces import SHARED
 from tests.served import TEA, Json, serving, token_for
 
 COMMAND = Path(sys.executable).with_name("lazar-library")
+_ROWS = TypeAdapter(list[dict[str, JsonValue]])
 
 
 class Recipe(BaseModel):
@@ -91,6 +93,36 @@ def test_the_tools_save_read_list_search_and_page_versions(tmp_path: Path) -> No
         ).error.startswith("invalid_data:")
 
 
+def test_the_tools_take_a_workspace_and_each_hit_names_its_own(tmp_path: Path) -> None:
+    """The workspaces plan: save, read, versions, list and search take a workspace over MCP."""
+    with serving(tmp_path) as caller:
+        token = token_for(tmp_path, "ada")
+
+        def call(tool: str, **given: object) -> Json:
+            return dict(caller.call(token, tool, arguments=json.loads(json.dumps(given))).body)
+
+        _ = call("save", **TEA, request_key="shared")
+        garden = TEA | {"text": "Grow mint by the wall.", "workspace": "garden"}
+        assert call("save", **garden, request_key="garden")["workspace"] == "garden"
+        of: Json = {"collection": "note", "key": "idea:mint-tea"}
+        assert caller.call(token, "read", arguments=of).error == (
+            "ambiguous: The workspaces garden, shared each hold this key. Name one."
+        )
+        assert call("read", **of, workspace="garden")["text"] == "Grow mint by the wall."
+        assert call("versions", **of, workspace="garden") == {"versions": [1], "next": None}
+
+        def named(rows: object) -> list[str]:
+            return sorted(str(row["workspace"]) for row in _ROWS.validate_python(rows))
+
+        assert named(call("list", collection="note", workspace="garden")["records"]) == ["garden"]
+        assert named(call("search", query="mint", workspaces=["garden"])["hits"]) == ["garden"]
+        assert named(call("search", query="mint")["hits"]) == ["garden", "shared"]
+        refused = caller.call(
+            token, "save", arguments=TEA | {"request_key": "x", "workspace": "Tea-Room"}
+        )
+        assert refused.failed
+
+
 def test_saves_from_many_callers_and_a_local_command_all_land_under_their_own_names(
     data_dir: Path,
 ) -> None:
@@ -129,9 +161,11 @@ def test_saves_from_many_callers_and_a_local_command_all_land_under_their_own_na
         made: dict[object, int] = {}
         before: int | None = None
         while True:
-            numbers, before = versions(session, "note", key="idea:mint-tea", before=before)
+            numbers, before = versions(
+                session, "note", key="idea:mint-tea", before=before, workspace=SHARED
+            )
             for number in numbers:
-                kept = get(session, "note", key="idea:mint-tea", version=number)
+                kept = get(session, "note", key="idea:mint-tea", version=number, workspace=SHARED)
                 assert kept is not None
                 assert kept["saved_by"] == kept["title"]
                 made[kept["saved_by"]] = made.get(kept["saved_by"], 0) + 1

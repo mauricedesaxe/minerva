@@ -8,10 +8,12 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from returns.result import Success
 from starlette.testclient import TestClient
+from turbopuffer.types.namespace_summary import NamespaceSummary
 
 from lazar_library.environment import Settings
 from lazar_library.gemini import GeminiClient
 from lazar_library.library import Library
+from lazar_library.namespace import Namespaces
 from lazar_library.providers import Providers
 from lazar_library.serving.callers import CallerKind, add
 from lazar_library.serving.options import Limits
@@ -19,7 +21,7 @@ from lazar_library.serving.server import create_app
 from lazar_library.serving.server_file import beside
 from lazar_library.store import DB_FILE
 from tests.fakes import FakeGemini
-from tests.library_namespace import MemoryNamespace
+from tests.library_namespace import MemoryNamespace, MemoryService
 
 type Json = dict[str, JsonValue]
 TEA: Json = {
@@ -65,11 +67,23 @@ class Services:
 
     def __init__(self) -> None:
         self.gemini: FakeGemini = FakeGemini()
-        self.rows: MemoryNamespace = MemoryNamespace()
+        self.held: MemoryService = MemoryService()
 
     def namespace(self, namespace: str) -> MemoryNamespace:
-        assert namespace == "tea-notes"
-        return self.rows
+        assert namespace[: len("tea-notes")] == "tea-notes"
+        return self.held.namespace(namespace)
+
+    def namespaces(self, *, prefix: str) -> list[NamespaceSummary]:
+        return self.held.namespaces(prefix=prefix)
+
+    @property
+    def rows(self) -> MemoryNamespace:
+        """Where records saved without a workspace land."""
+        return self.held.shared
+
+    @property
+    def index(self) -> Namespaces:
+        return self.held.index
 
     @property
     def providers(self) -> Providers:

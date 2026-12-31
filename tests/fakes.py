@@ -4,7 +4,7 @@ The Gemini and TurboPuffer fakes check on every call that no write unit is open,
 unit spans a network call.
 """
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from threading import local
 from typing import TypeGuard
@@ -23,12 +23,17 @@ from turbopuffer.types.namespace_multi_query_response import (
     NamespaceMultiQueryResponse,
     Result,
 )
+from turbopuffer.types.namespace_summary import NamespaceSummary
 from turbopuffer.types.namespace_write_response import NamespaceWriteResponse
 from turbopuffer.types.row import Row
 
+from lazar_library.namespace import Namespaces
 from lazar_library.store import write_unit_open
 
 FIXTURES = Path(__file__).parent / "fixtures"
+LIBRARY_NAMESPACE = "tea-notes"
+SHARED_NAMESPACE = f"{LIBRARY_NAMESPACE}.workspace.shared"
+"""Where records saved without a workspace land."""
 
 
 class _Begun(local):
@@ -150,6 +155,8 @@ class FakeNamespace:
         self.attributes: dict[str, dict[str, object]] = {}
         """Attributes a returned row carries besides its id, by row id."""
         self.writes: int = 0
+        self.emptied: int = 0
+        """How many times `delete_all` ran."""
         self.failing_writes: set[int] = set()
         """1-based write numbers that raise, as TurboPuffer does when it refuses a write."""
         self.missing_namespace_writes: set[int] = set()
@@ -191,6 +198,11 @@ class FakeNamespace:
         self.after_write()
         return NamespaceWriteResponse.construct(status="OK")
 
+    def delete_all(self) -> object:
+        assert_no_write_unit()
+        self.emptied += 1
+        return None
+
     def multi_query(self, *, queries: Iterable[Query]) -> NamespaceMultiQueryResponse:
         assert_no_write_unit()
         asked = list(queries)
@@ -218,6 +230,36 @@ class FakeNamespace:
         unknown = sorted(names - self.known_attributes - {"id"})
         if unknown:
             raise TurbopufferError(f"HTTP 400: attribute {unknown[0]} not found in schema")
+
+
+class FakeService:
+    """TurboPuffer, holding one `FakeNamespace` per name, each made the first time it is named."""
+
+    def __init__(self) -> None:
+        self.held: dict[str, FakeNamespace] = {}
+
+    def namespace(self, namespace: str) -> FakeNamespace:
+        return self.held.setdefault(namespace, FakeNamespace())
+
+    def namespaces(self, *, prefix: str) -> list[NamespaceSummary]:
+        return listed(self.held, prefix=prefix)
+
+    @property
+    def index(self) -> Namespaces:
+        return Namespaces(self, LIBRARY_NAMESPACE)
+
+    @property
+    def shared(self) -> FakeNamespace:
+        return self.namespace(SHARED_NAMESPACE)
+
+
+def listed(held: Mapping[str, FakeNamespace], *, prefix: str) -> list[NamespaceSummary]:
+    """The namespaces something was written to, as TurboPuffer lists only those."""
+    return [
+        NamespaceSummary(id=name)
+        for name, namespace in sorted(held.items())
+        if name.startswith(prefix) and namespace.known_attributes
+    ]
 
 
 def missing_namespace() -> NotFoundError:

@@ -36,7 +36,7 @@ from lazar_library.vectors import SearchIndex
 from tests.fakes import FakeGemini
 from tests.git_repository import Repository
 from tests.host import CATALOG, LIBRARY, SEARCHABLE, snapshot
-from tests.library_namespace import MemoryNamespace
+from tests.library_namespace import MemoryService
 
 
 @pytest.fixture
@@ -123,9 +123,9 @@ def test_every_mix_of_filters_finds_the_same_notes_here_as_in_the_index(session:
     keys = {
         _save(session, str(at), text="Mint tea.", note=note): note for at, note in enumerate(NOTES)
     }
-    namespace = MemoryNamespace()
+    namespace = MemoryService()
     client = GeminiClient(api_key="test", post=FakeGemini(), sleep=lambda _: None)
-    target = SearchIndex(namespace, client, dims=4)
+    target = SearchIndex(namespace.index, client, dims=4)
     _ = index_records(session, target, searchable=SEARCHABLE, max_usd=Decimal(1)).unwrap()
     for kind, status, project, since, until, author, own in product(
         (None, "feedback", "progress_log"),
@@ -147,7 +147,7 @@ def test_every_mix_of_filters_finds_the_same_notes_here_as_in_the_index(session:
         )
         expected = {key for key, note in keys.items() if _passes(note, asked)}
         indexed = search(
-            session, namespace, catalog=CATALOG, text="mint", top_k=50, filters=asked
+            session, namespace.index, catalog=CATALOG, text="mint", top_k=50, filters=asked
         ).unwrap()
         assert set(_found(session, "mint", filters=asked)) == expected, asked
         assert set(_keys(session, indexed)) == expected, asked

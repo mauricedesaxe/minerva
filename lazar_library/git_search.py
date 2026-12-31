@@ -29,7 +29,7 @@ from lazar_library.git_files import (
 )
 from lazar_library.git_index import GIT_COLLECTION, GitPointer, GitRow, Indexed, indexed_files
 from lazar_library.metadata import GitKind
-from lazar_library.namespace import ContentNamespace
+from lazar_library.namespace import Namespaces
 from lazar_library.ranking import shared_words
 
 
@@ -77,23 +77,28 @@ def may_match_git(filters: SearchFilters) -> bool:
 
 
 def view_git(
-    namespace: ContentNamespace, home: GitHome, *, wanted: Scope
+    namespaces: Namespaces, home: GitHome, *, wanted: Scope
 ) -> Result[GitView, ProviderFailure]:
-    projects = asked_projects(home, wanted)
-    if not projects:
-        return Success({})
-    return indexed_files(namespace).map(
-        lambda indexed: {
-            project.name: _view(home, project, indexed=indexed, wanted=wanted)
-            for project in projects
-        }
-    )
+    """Each project's files against what its own namespace holds."""
+    view: GitView = {}
+    for project in asked_projects(home, wanted):
+        indexed = indexed_files(namespaces.child("git", project.name))
+        if isinstance(indexed, Failure):
+            return indexed
+        view[project.name] = _view(home, project, indexed=indexed.unwrap(), wanted=wanted)
+    return Success(view)
 
 
 def asked_projects(home: GitHome, wanted: Scope) -> list[GitProject]:
+    """The projects the filters name, among those the asked workspaces read."""
     if not may_match_git(wanted.filters):
         return []
-    return [item for item in home.projects if wanted.filters.project in (None, item.name)]
+    return [
+        item
+        for item in home.projects
+        if wanted.filters.project in (None, item.name)
+        and item.readable_in(wanted.filters.workspaces)
+    ]
 
 
 def _view(home: GitHome, project: GitProject, *, indexed: Indexed, wanted: Scope) -> ProjectView:
@@ -127,7 +132,7 @@ def _waiting(
             if isinstance(changed, Failure):
                 return changed
             day = changed.unwrap().day
-        if accepts(wanted, collection=GIT_COLLECTION, tags=text.tags, day=day):
+        if accepts(wanted, workspace=None, collection=GIT_COLLECTION, tags=text.tags, day=day):
             found[path] = text
     return Success(found)
 

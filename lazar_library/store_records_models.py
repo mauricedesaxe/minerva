@@ -1,6 +1,6 @@
 """The tables records live in: their current state, tags, history, receipts and indexed chunks."""
 
-from sqlalchemy import ForeignKey, Integer, Text, UniqueConstraint
+from sqlalchemy import Column, ForeignKey, Integer, Table, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from lazar_library.store_types import Base
@@ -8,9 +8,10 @@ from lazar_library.store_types import Base
 
 class Record(Base):
     __tablename__ = "records"
-    __table_args__ = (UniqueConstraint("collection", "key"),)
+    __table_args__ = (UniqueConstraint("workspace", "collection", "key"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workspace: Mapped[str] = mapped_column(Text, nullable=False)
     collection: Mapped[str] = mapped_column(Text, nullable=False)
     key: Mapped[str] = mapped_column(Text, nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
@@ -23,6 +24,8 @@ class Record(Base):
     content_sha: Mapped[str] = mapped_column(Text, nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     indexed_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    indexed_workspace: Mapped[str | None] = mapped_column(Text)
+    """The workspace whose namespace holds the record's rows, None before any does."""
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[str] = mapped_column(Text, nullable=False)
     deleted_at: Mapped[str | None] = mapped_column(Text)
@@ -63,3 +66,8 @@ class IndexChunk(Base):
     content_hash: Mapped[str] = mapped_column(Text, nullable=False)
     token_count: Mapped[int] = mapped_column(Integer, nullable=False)
     vector_id: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+INDEX_RESETS = Table("index_resets", Base.metadata, Column("workspace", Text))
+"""Each workspace a reset of the index has yet to empty, None for every workspace
+(`library_tables.WORKSPACES`)."""

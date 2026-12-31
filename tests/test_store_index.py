@@ -12,14 +12,15 @@ from lazar_library.store import open_session
 from lazar_library.store_records import RecordInput, delete, put
 from lazar_library.store_records_models import IndexChunk, Record
 from lazar_library.vectors import SearchIndex
-from tests.fakes import FakeGemini, FakeNamespace
+from tests.fakes import FakeGemini, FakeService
 from tests.host import SEARCHABLE
 
 
 def test_index_obeys_cap_and_removes_deleted_record(tmp_path: Path) -> None:
-    gemini, namespace = FakeGemini(), FakeNamespace()
+    gemini, service = FakeGemini(), FakeService()
+    namespace = service.shared
     target = SearchIndex(
-        namespace, GeminiClient(api_key="test", post=gemini, sleep=lambda _: None), dims=4
+        service.index, GeminiClient(api_key="test", post=gemini, sleep=lambda _: None), dims=4
     )
     value = RecordInput(
         collection="reminder",
@@ -57,9 +58,10 @@ def test_index_obeys_cap_and_removes_deleted_record(tmp_path: Path) -> None:
 
 
 def test_identical_records_reuse_one_embedding(tmp_path: Path) -> None:
-    gemini, namespace = FakeGemini(), FakeNamespace()
+    gemini, service = FakeGemini(), FakeService()
+    namespace = service.shared
     target = SearchIndex(
-        namespace, GeminiClient(api_key="test", post=gemini, sleep=lambda _: None), dims=4
+        service.index, GeminiClient(api_key="test", post=gemini, sleep=lambda _: None), dims=4
     )
     with open_session(tmp_path) as store:
         for key in ("1", "2"):
@@ -85,9 +87,10 @@ def test_an_edited_record_stays_findable_while_it_waits_for_the_index(tmp_path: 
     from lazar_library.search import RecordHit, search
     from tests.host import CATALOG
 
-    gemini, namespace = FakeGemini(), FakeNamespace()
+    gemini, service = FakeGemini(), FakeService()
+    namespace = service.shared
     target = SearchIndex(
-        namespace, GeminiClient(api_key="test", post=gemini, sleep=lambda _: None), dims=4
+        service.index, GeminiClient(api_key="test", post=gemini, sleep=lambda _: None), dims=4
     )
     record = RecordInput(
         collection="reminder",
@@ -104,7 +107,7 @@ def test_an_edited_record_stays_findable_while_it_waits_for_the_index(tmp_path: 
         )
         namespace.results = [["record:1"]]
         [found] = (
-            search(store.session, namespace, catalog=CATALOG, text="release", top_k=10)
+            search(store.session, service.index, catalog=CATALOG, text="release", top_k=10)
             .unwrap()
             .hits
         )
@@ -113,7 +116,7 @@ def test_an_edited_record_stays_findable_while_it_waits_for_the_index(tmp_path: 
         changed = record.model_copy(update={"title": "Updated release"})
         assert isinstance(put(store.session, changed, request_key="update"), Success)
         [edited] = (
-            search(store.session, namespace, catalog=CATALOG, text="release", top_k=10)
+            search(store.session, service.index, catalog=CATALOG, text="release", top_k=10)
             .unwrap()
             .hits
         )
@@ -122,9 +125,10 @@ def test_an_edited_record_stays_findable_while_it_waits_for_the_index(tmp_path: 
 
 
 def test_metadata_change_is_reindexed_without_a_new_embedding(tmp_path: Path) -> None:
-    gemini, namespace = FakeGemini(), FakeNamespace()
+    gemini, service = FakeGemini(), FakeService()
+    namespace = service.shared
     target = SearchIndex(
-        namespace, GeminiClient(api_key="test", post=gemini, sleep=lambda _: None), dims=4
+        service.index, GeminiClient(api_key="test", post=gemini, sleep=lambda _: None), dims=4
     )
     record = RecordInput(
         collection="reminder",
@@ -153,9 +157,10 @@ def test_metadata_change_is_reindexed_without_a_new_embedding(tmp_path: Path) ->
 
 
 def test_tag_change_updates_filter_metadata_without_embedding(tmp_path: Path) -> None:
-    gemini, namespace = FakeGemini(), FakeNamespace()
+    gemini, service = FakeGemini(), FakeService()
+    namespace = service.shared
     target = SearchIndex(
-        namespace, GeminiClient(api_key="test", post=gemini, sleep=lambda _: None), dims=4
+        service.index, GeminiClient(api_key="test", post=gemini, sleep=lambda _: None), dims=4
     )
     record = RecordInput(
         collection="reminder",

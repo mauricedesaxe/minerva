@@ -257,7 +257,7 @@ def _ask_index(
                 _save(index, project, held=held[name])
             matches = _matching(index, readable, wanted=wanted, phrases=phrases)
             _ = index.execute("COMMIT")
-            return matches._replace(projects=matches.projects | failed)
+            return matches._replace(projects={**matches.projects, **failed})
         _ = index.execute("ROLLBACK")
         for name, files in unread.items():
             read = _read(readable[name], files, held=held[name])
@@ -407,6 +407,7 @@ def _passing(project: _Project, held: _Held, *, wanted: Scope) -> list[tuple[Git
         for row in (held[path],)
         if accepts(
             wanted,
+            workspace=None,
             collection=GIT_COLLECTION,
             tags=GitFacts(file, row.title, row.status, row.status_day).tags,
             day=row.status_day or row.changed_on or date.min,

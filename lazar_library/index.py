@@ -1,10 +1,16 @@
-"""Send records to the search index, embedding only text the store has no vector for."""
+"""Send records to the search index, embedding only text the store has no vector for.
+
+A record's rows live in the namespace of its workspace. `indexed_workspace` names the namespace that
+may hold them: it is set before rows are sent there, and emptied only once they are gone, so rows a
+moved record left behind are always found and removed.
+"""
 
 import hashlib
 from collections.abc import Collection as Group
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from itertools import groupby
 from typing import NamedTuple
 
 from returns.result import Failure, Result, Success
@@ -28,7 +34,7 @@ from lazar_library.dates import effective_at
 from lazar_library.documents import DocId, DocKind, SearchDocument, Source, row_id
 from lazar_library.embedding import batches
 from lazar_library.gemini import EMBEDDING_USD_PER_MILLION_TOKENS, ProviderFailure
-from lazar_library.namespace import STORE_SCHEMA
+from lazar_library.namespace import STORE_SCHEMA, ContentNamespace
 from lazar_library.planning import (
     MARK_INDEXED,
     Plans,
@@ -41,9 +47,6 @@ from lazar_library.vector_cache import cached_texts, complete
 from lazar_library.vectors import SearchIndex, SearchVectorRow, cached_vectors
 
 RECORDS_PER_RUN = 50
-RESETTING = -1
-"""The `indexed_version` of a record whose rows wait to be cleared from the index. It equals no
-version, so the record also counts as pending."""
 
 
 @dataclass(frozen=True)
@@ -136,7 +139,7 @@ def _upsert_records(
 ) -> Result[int, ProviderFailure]:
     cached = cached_vectors(session)
     by_doc = {document.id: record for document, record in zip(documents, records, strict=True)}
-    pending = [
+    due = [
         document
         for document in documents
         if (vector := cached.get(document.id)) is not None
@@ -145,24 +148,92 @@ def _upsert_records(
         and _needs_upsert(document, by_doc[document.id], indexed_sha=vector.indexed_sha256)
     ]
     count = 0
-    for batch in batches(pending):
-        rows, counts = _provider_rows(session, batch, by_doc=by_doc)
-        try:
-            _ = target.namespace.write(
-                distance_metric="cosine_distance",
-                schema=STORE_SCHEMA,
-                extra_body={"upsert_rows": rows},
-            )
-            _ = target.namespace.write(delete_by_filter=stale_chunks_filter(counts))
-        except TurbopufferError as error:
-            return Failure(ProviderFailure(f"TurboPuffer write failed: {error}", retryable=True))
-        with write(session):
-            _ = session.execute(
-                MARK_INDEXED,
-                [{"id": document.id, "sha": document.row_sha256} for document in batch],
-            )
-        count += len(batch)
+
+    def workspace(document: SearchDocument) -> str:
+        return by_doc[document.id].workspace
+
+    for name, group in groupby(sorted(due, key=workspace), key=workspace):
+        namespace = target.namespaces.child("workspace", name)
+        for some in batches(list(group)):
+            records = [by_doc[document.id] for document in some]
+            claimed = _claim(session, target, rows=records, workspace=name)
+            if isinstance(claimed, Failure):
+                return claimed
+            batch = [document for document in some if by_doc[document.id].id in claimed.unwrap()]
+            if not batch:
+                continue
+            sent = _send_rows(session, namespace, batch=batch, by_doc=by_doc)
+            if isinstance(sent, Failure):
+                return sent
+            count += len(batch)
     return Success(count)
+
+
+def _send_rows(
+    session: Session,
+    namespace: ContentNamespace,
+    *,
+    batch: Sequence[SearchDocument],
+    by_doc: dict[DocId, Record],
+) -> Result[None, ProviderFailure]:
+    rows, counts = _provider_rows(session, batch, by_doc=by_doc)
+    try:
+        _ = namespace.write(
+            distance_metric="cosine_distance",
+            schema=STORE_SCHEMA,
+            extra_body={"upsert_rows": rows},
+        )
+        _ = namespace.write(delete_by_filter=stale_chunks_filter(counts))
+    except TurbopufferError as error:
+        return Failure(ProviderFailure(f"TurboPuffer write failed: {error}", retryable=True))
+    with write(session):
+        _ = session.execute(
+            MARK_INDEXED,
+            [{"id": document.id, "sha": document.row_sha256} for document in batch],
+        )
+    return Success(None)
+
+
+def _claim(
+    session: Session, target: SearchIndex, *, rows: Sequence[Record], workspace: str
+) -> Result[set[int], ProviderFailure]:
+    """The ids of the records still in `workspace`, now named as held by its namespace. Rows a
+    record left in another workspace's namespace are removed first."""
+    for row in rows:
+        old = row.indexed_workspace
+        if old is not None and old != workspace:
+            removed = _remove_rows(session, target.namespaces.child("workspace", old), row=row)
+            if isinstance(removed, Failure):
+                return removed
+    ids = [row.id for row in rows]
+    with write(session):
+        claimed = set(
+            session.scalars(
+                update(Record)
+                .where(Record.id.in_(ids), Record.workspace == workspace)
+                .values(indexed_workspace=workspace)
+                .returning(Record.id)
+            )
+        )
+    for row in rows:
+        session.expire(row, ["workspace", "indexed_workspace"])
+    return Success(claimed)
+
+
+def _remove_rows(
+    session: Session, namespace: ContentNamespace, *, row: Record
+) -> Result[int, ProviderFailure]:
+    """Every row of the record in that namespace. How many ids were named."""
+    document_id = DocId(f"record:{row.id}")
+    chunks = list(session.scalars(select(IndexChunk).where(IndexChunk.record_id == row.id)))
+    ids = sorted({row_id(document_id), *(chunk.vector_id for chunk in chunks)})
+    try:
+        _ = namespace.write(deletes=ids, delete_by_filter=dropped_chunks_filter([document_id]))
+    except NotFoundError:
+        pass
+    except TurbopufferError as error:
+        return Failure(ProviderFailure(f"TurboPuffer delete failed: {error}", retryable=True))
+    return Success(len(ids))
 
 
 def _needs_upsert(document: SearchDocument, record: Record, *, indexed_sha: str | None) -> bool:
@@ -203,66 +274,30 @@ def _provider_rows(
 def remove_stale(
     session: Session, target: SearchIndex, *, rows: list[Record]
 ) -> Result[int, ProviderFailure]:
+    """Take deleted and emptied records out of the namespace that holds them, if any does."""
     removed = 0
     for row in rows:
-        document_id = DocId(f"record:{row.id}")
-        chunks = list(session.scalars(select(IndexChunk).where(IndexChunk.record_id == row.id)))
-        ids = sorted({row_id(document_id), *(chunk.vector_id for chunk in chunks)})
-        try:
-            _ = target.namespace.write(
-                deletes=ids, delete_by_filter=dropped_chunks_filter([document_id])
-            )
-        except NotFoundError:
-            pass
-        except TurbopufferError as error:
-            return Failure(ProviderFailure(f"TurboPuffer delete failed: {error}", retryable=True))
+        held = row.indexed_workspace
+        if held is not None:
+            gone = _remove_rows(session, target.namespaces.child("workspace", held), row=row)
+            if isinstance(gone, Failure):
+                return gone
+            removed += gone.unwrap()
         with write(session):
             _ = session.execute(delete(IndexChunk).where(IndexChunk.record_id == row.id))
             row.indexed_version = row.version
-        removed += len(ids)
+            row.indexed_workspace = None
     return Success(removed)
 
 
-def start_reset(session: Session, *, searchable: Group[str]) -> None:
-    """Ask for the index to be emptied of records and filled again from the vectors the store
-    keeps. The mark is durable, so whichever run comes next finishes a reset that broke off."""
-    with write(session):
-        _ = session.execute(
-            update(Record)
-            .where(Record.collection.in_(searchable), Record.deleted_at.is_(None))
-            .values(indexed_version=RESETTING)
-        )
-
-
-def is_resetting(session: Session, *, searchable: Group[str]) -> bool:
-    marked = select(Record.id).where(
-        Record.collection.in_(searchable), Record.indexed_version == RESETTING
-    )
-    return session.scalar(marked.limit(1)) is not None
-
-
-def finish_reset(
-    session: Session, target: SearchIndex, *, searchable: Group[str]
-) -> Result[None, ProviderFailure]:
-    """The marks go last: until the index is known to be empty of records, it can hold ones this
-    store never had, which no later step would remove."""
-    try:
-        _ = target.namespace.write(delete_by_filter=("collection", "In", sorted(searchable)))
-    except NotFoundError:
-        pass
-    except TurbopufferError as error:
-        return Failure(ProviderFailure(f"TurboPuffer delete failed: {error}", retryable=True))
-    with write(session):
-        _ = session.execute(
-            update(Record)
-            .where(Record.collection.in_(searchable), Record.indexed_version == RESETTING)
-            .values(indexed_version=0)
-        )
-    return Success(None)
-
-
 def _mark_indexed(
-    session: Session, row: Record, *, chunks: Plan, counted: list[int], version: int
+    session: Session,
+    row: Record,
+    *,
+    chunks: Plan,
+    counted: list[int],
+    version: int,
+    workspace: str,
 ) -> None:
     with write(session):
         _ = session.execute(delete(IndexChunk).where(IndexChunk.record_id == row.id))
@@ -279,7 +314,12 @@ def _mark_indexed(
             )
         _ = session.execute(
             update(Record)
-            .where(Record.id == row.id, Record.version == version)
+            .where(
+                Record.id == row.id,
+                Record.version == version,
+                Record.indexed_workspace == workspace,
+                Record.workspace == workspace,
+            )
             .values(indexed_version=version)
         )
 
@@ -320,6 +360,7 @@ def _mark_completed(
     *,
     documents: list[SearchDocument],
     versions: dict[int, int],
+    workspaces: dict[int, str],
     plans: Plans,
 ) -> None:
     for row, document in zip(rows, documents, strict=True):
@@ -344,6 +385,7 @@ def _mark_completed(
             chunks=chunks,
             counted=counted,
             version=versions[row.id],
+            workspace=workspaces[row.id],
         )
 
 
@@ -376,13 +418,17 @@ def _embed_plans(
     return Success((embedded.unwrap(), tokens, cost))
 
 
-def pending_records(searchable: Group[str]) -> Select[tuple[Record]]:
-    """Every searchable record whose current version the index does not hold."""
-    return (
-        select(Record)
-        .where(Record.collection.in_(searchable), Record.indexed_version != Record.version)
-        .order_by(Record.id)
+def pending_records(
+    searchable: Group[str], *, workspaces: Group[str] | None = None
+) -> Select[tuple[Record]]:
+    """Every searchable record whose current version the index does not hold, in these workspaces
+    or in every one."""
+    found = select(Record).where(
+        Record.collection.in_(searchable), Record.indexed_version != Record.version
     )
+    if workspaces is not None:
+        found = found.where(Record.workspace.in_(sorted(workspaces)))
+    return found.order_by(Record.id)
 
 
 def index_records(
@@ -392,14 +438,16 @@ def index_records(
     searchable: Group[str],
     max_usd: Decimal,
     record_id: int | None = None,
+    workspaces: Group[str] | None = None,
 ) -> Result[IndexOutcome, ProviderFailure | OverCap]:
     """Index a snapshot; callers serialize concurrent index runs for this namespace."""
-    query = pending_records(searchable).limit(RECORDS_PER_RUN)
+    query = pending_records(searchable, workspaces=workspaces).limit(RECORDS_PER_RUN)
     if record_id is not None:
         query = query.where(Record.id == record_id)
     live, stale = _split_records(list(session.scalars(query)))
     documents = [record_document(row) for row in live]
     versions = {row.id: row.version for row in live}
+    workspaces_of = {row.id: row.workspace for row in live}
     planned = plan_pending(session, target, projected=documents, vectors=cached_vectors(session))
     if isinstance(planned, Failure):
         return Failure(planned.failure())
@@ -416,7 +464,9 @@ def index_records(
     removed = remove_stale(session, target, rows=stale)
     if isinstance(removed, Failure):
         return Failure(removed.failure())
-    _mark_completed(session, live, documents=documents, versions=versions, plans=plans)
+    _mark_completed(
+        session, live, documents=documents, versions=versions, workspaces=workspaces_of, plans=plans
+    )
     return Success(
         IndexOutcome(
             embedded_count, upserted.unwrap(), removed.unwrap(), len(plans.skipped), tokens, cost

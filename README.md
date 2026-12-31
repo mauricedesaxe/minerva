@@ -73,6 +73,10 @@ Each save carries a request key that you choose. If you never saw the reply, sen
 
 Read an earlier version with `lazar-library get note idea:mint-tea --version 1`.
 
+### Workspaces
+
+Every note is in one workspace, `shared` by default, and a key is unique inside it. `--workspace` narrows a read. Workspaces do not limit access yet ([more](docs/workspaces.md)).
+
 ### Searching by word or by meaning
 
 A search by word finds a note that shares words with your question. A search by meaning also finds one that shares none. You pick with `--mode`: `local` and `keyword` match words, and `semantic` also matches meaning. [Three ways to search](#three-ways-to-search) compares them.
@@ -110,11 +114,12 @@ A `local` search never uses that index, so everything it finds is `current`.
 
 | Command | What it does |
 | --- | --- |
-| `put --request-key KEY` | Saves the JSON record on stdin. The same key and record again changes nothing. `--expected-version` refuses the write if someone else edited first. |
-| `get COLLECTION KEY` | Reads a record, or an earlier one with `--version`. |
-| `list COLLECTION` | Pages by key. Narrow with `--tag`, `--since` and `--until`. |
-| `search QUERY` | Finds records and Git files. Narrow with `--project`, `--kind`, `--status`, `--tag`, `--author`, `--since` and `--until`. `--mode` picks the search, as below. |
-| `index` | Sends what changed to the index. `--rebuild` sends every record again, as after a restore. |
+| `put --request-key KEY` | Saves the JSON record on stdin, in `shared` or `--workspace`. The same key and record again changes nothing. `--expected-version` refuses it if someone else edited first. |
+| `get COLLECTION KEY` | Reads a record, or an earlier one with `--version`. `--workspace` picks one of several. |
+| `list COLLECTION` | Pages by key. Narrow with `--tag`, `--since`, `--until` and `--workspace`. |
+| `search QUERY` | Finds records and Git files. Narrow with `--project`, `--kind`, `--status`, `--tag`, `--author`, `--since`, `--until` and `--workspace`. `--mode` picks the search, as below. |
+| `index` | Sends what changed to the index. `--rebuild` sends every record again, as after a restore. `--workspace` narrows it. |
+| `note move COLLECTION KEY --from W --to W` | Moves a record between workspaces. |
 | `serve` | Shares the store over MCP. [More below](#share-it-with-other-computers-and-people). |
 | `access add NAME`, `access list`, `access remove NAME` | Says who may call the server. |
 | `backup run` | Copies the store to S3 storage until you stop it. On macOS, `backup install` does it in the background. |
@@ -152,7 +157,7 @@ The command reads its settings from environment variables. Each part needs only 
 | Variable | What it sets |
 | --- | --- |
 | `LAZAR_LIBRARY_DATA_DIR` | The folder that holds `library.sqlite3`. Every command needs it. |
-| `LAZAR_LIBRARY_NAMESPACE` | The TurboPuffer namespace of this store. |
+| `LAZAR_LIBRARY_NAMESPACE` | The prefix of this store's TurboPuffer namespaces. |
 | `GEMINI_API_KEY` | Embeds text for search by meaning. |
 | `TURBOPUFFER_API_KEY`, `TURBOPUFFER_REGION` | The search index. |
 | `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The backup's storage. |
@@ -248,8 +253,9 @@ Your tables can share the file. Give `Library` a `Schema` that names your [Alemb
 - `env.py` imports `run_revisions` from `lazar_library.migrations.runner` and calls it.
 - Your first revision runs `op.execute` on each statement in `lazar_library.library_tables.LIBRARY_TABLES`, then creates your tables.
 - A later revision runs each statement in `CALLERS`, from the same module. It adds who made each save.
+- The next one calls `set_aside_dependents(op.get_bind())`, then runs each statement in `WORKSPACES` and each it returned, from the same module. It keeps your views, triggers and indexes of `records`.
 
-Before you move an app from 0.3 to 0.4.0, add that revision and name it as your newest. The key of `requests` is now `caller` and `request_key` together.
+Before you move an app from 0.3 to 0.4.0, add the `CALLERS` revision and name it as your newest. The key of `requests` is now `caller` and `request_key` together. Add the workspaces revision the same way.
 
 [`tests/host_migrations`](tests/host_migrations) is a working example. The library refuses a store whose schema it does not know, so it never changes another program's file.
 

@@ -1,6 +1,7 @@
 """The library plan: a listing and a search share one date, no edited note vanishes, and
 a search that could not run says why instead of answering with nothing."""
 
+import sqlite3
 from collections.abc import Iterator
 from datetime import date, datetime
 from decimal import Decimal
@@ -11,6 +12,7 @@ from pydantic import JsonValue, TypeAdapter
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from lazar_library.chunks import SearchChunkRow
 from lazar_library.filters import SearchFilters
 from lazar_library.gemini import GeminiClient
 from lazar_library.git_search import IndexState
@@ -23,9 +25,9 @@ from lazar_library.store import open_session, write
 from lazar_library.store_records import RecordInput, delete, list_records
 from lazar_library.store_records_models import Record
 from lazar_library.vectors import SearchIndex
-from tests.fakes import FakeGemini
+from tests.fakes import SHARED_NAMESPACE, FakeGemini
 from tests.host import CATALOG, LIBRARY, SEARCHABLE
-from tests.library_namespace import MemoryNamespace
+from tests.library_namespace import MemoryService
 
 FEEDBACK = "Visitors said the pricing page hides the monthly price until checkout."
 EVERYTHING = SearchFilters()
@@ -58,9 +60,9 @@ def _save(
     ).unwrap()
 
 
-def _index(session: Session, namespace: MemoryNamespace) -> None:
+def _index(session: Session, namespace: MemoryService) -> None:
     client = GeminiClient(api_key="test", post=FakeGemini(), sleep=lambda _: None)
-    target = SearchIndex(namespace, client, dims=4)
+    target = SearchIndex(namespace.index, client, dims=4)
     _ = index_records(session, target, searchable=SEARCHABLE, max_usd=Decimal("0.10")).unwrap()
 
 
@@ -70,7 +72,7 @@ def _states(session: Session, answer: Answer) -> dict[str, IndexState]:
 
 
 def test_list_and_search_agree_on_a_note_without_its_own_date(session: Session) -> None:
-    namespace = MemoryNamespace()
+    namespace = MemoryService()
     created = {
         "research:undated": "2026-11-04T09:00:00+00:00",
         "research:older": "2026-09-30T09:00:00+00:00",
@@ -86,7 +88,7 @@ def test_list_and_search_agree_on_a_note_without_its_own_date(session: Session) 
     listed, _ = list_records(session, "note", since=since, until=until)
     window = SearchFilters(since=since, until=until)
     found = search(
-        session, namespace, catalog=CATALOG, text="pricing", top_k=50, filters=window
+        session, namespace.index, catalog=CATALOG, text="pricing", top_k=50, filters=window
     ).unwrap()
     expected = {"research:undated", "research:holds-from"}
     assert {str(row["key"]) for row in listed} == expected
@@ -96,10 +98,10 @@ def test_list_and_search_agree_on_a_note_without_its_own_date(session: Session) 
 def test_an_edited_note_comes_back_as_it_is_now_and_an_unmatched_one_is_named(
     session: Session,
 ) -> None:
-    namespace = MemoryNamespace()
+    namespace = MemoryService()
 
     def found(text: str) -> Answer:
-        return search(session, namespace, catalog=CATALOG, text=text, top_k=50).unwrap()
+        return search(session, namespace.index, catalog=CATALOG, text=text, top_k=50).unwrap()
 
     _save(session, "feedback:pricing")
     _index(session, namespace)
@@ -118,7 +120,7 @@ def test_an_edited_note_comes_back_as_it_is_now_and_an_unmatched_one_is_named(
 
 
 def test_filters_combine_and_hide_logs_and_superseded_notes_until_asked(session: Session) -> None:
-    namespace = MemoryNamespace()
+    namespace = MemoryService()
     _save(session, "feedback:kept", project="lighthouse", status="accepted")
     _save(session, "feedback:replaced", project="lighthouse", status="superseded")
     _save(session, "progress_log:first-week", project="lighthouse")
@@ -138,17 +140,17 @@ def test_filters_combine_and_hide_logs_and_superseded_notes_until_asked(session:
     )
     for filters, keys in expected:
         answer = search(
-            session, namespace, catalog=CATALOG, text="pricing", top_k=50, filters=filters
+            session, namespace.index, catalog=CATALOG, text="pricing", top_k=50, filters=filters
         )
         assert _states(session, answer.unwrap()).keys() == keys, filters
 
 
 def test_a_search_that_cannot_run_names_its_reason(session: Session) -> None:
-    namespace = MemoryNamespace()
+    namespace = MemoryService()
 
     def problem(filters: SearchFilters) -> SearchProblem:
         asked = search(
-            session, namespace, catalog=CATALOG, text="pricing", top_k=5, filters=filters
+            session, namespace.index, catalog=CATALOG, text="pricing", top_k=5, filters=filters
         )
         return asked.failure().code
 
@@ -158,7 +160,7 @@ def test_a_search_that_cannot_run_names_its_reason(session: Session) -> None:
     assert problem(SearchFilters(project="no-such-project")) is SearchProblem.UNKNOWN_PROJECT
     assert problem(SearchFilters(kind="recipe")) is SearchProblem.UNKNOWN_KIND
     assert problem(SearchFilters(collection="recipes")) is SearchProblem.NOT_SEARCHABLE
-    namespace.down = True
+    namespace.shared.down = True
     assert problem(EVERYTHING) is SearchProblem.INDEX_UNREACHABLE
     assert problem(SearchFilters(kind="feedback")) is SearchProblem.INDEX_UNREACHABLE
 
@@ -168,15 +170,15 @@ def _keys(session: Session, answer: Answer) -> list[str]:
     return [keys[hit.record_id] for hit in answer.hits if isinstance(hit, RecordHit)]
 
 
-def _vector(namespace: MemoryNamespace, text: str) -> list[float]:
-    [row] = [row for row in namespace.rows.values() if text in str(row["content"])]
+def _vector(namespace: MemoryService, text: str) -> list[float]:
+    [row] = [row for row in namespace.rows().values() if text in str(row["content"])]
     return TypeAdapter(list[float]).validate_python(row["vector"])
 
 
 def test_a_natural_question_puts_the_best_match_by_meaning_first(session: Session) -> None:
     """The first run against the real services put the lamp and the bicycle above the tea, because
     both hold "the" or "in"."""
-    namespace = MemoryNamespace()
+    namespace = MemoryService()
     tea, lamp = "Offer mint tea after dinner.", "Mend the reading lamp by the window."
     bicycle = "The delivery bicycle gets a puncture every month on the gravel lane."
     for key, text in (("idea:tea", tea), ("idea:lamp", lamp), ("research:bicycle", bicycle)):
@@ -192,7 +194,7 @@ def test_a_natural_question_puts_the_best_match_by_meaning_first(session: Sessio
     for question, nearest, first in expected:
         answer = search(
             session,
-            namespace,
+            namespace.index,
             catalog=CATALOG,
             text=question,
             top_k=50,
@@ -200,14 +202,14 @@ def test_a_natural_question_puts_the_best_match_by_meaning_first(session: Sessio
         ).unwrap()
         assert _keys(session, answer)[0] == first, question
         assert answer.records.unmatched == ("note/idea:jar",), question
-    by_word = search(session, namespace, catalog=CATALOG, text="which jar", top_k=50).unwrap()
+    by_word = search(session, namespace.index, catalog=CATALOG, text="which jar", top_k=50).unwrap()
     assert _states(session, by_word) == {"idea:jar": IndexState.PENDING}
 
 
 def test_filler_words_are_left_out_of_word_matching_for_a_fixed_vector(session: Session) -> None:
     """The vector stays fixed here. A filler word also changes the embedding, which this does not
     cover."""
-    namespace = MemoryNamespace()
+    namespace = MemoryService()
     tea = "Offer mint tea after dinner."
     _save(session, "idea:tea", text=tea)
     _save(
@@ -221,7 +223,7 @@ def test_filler_words_are_left_out_of_word_matching_for_a_fixed_vector(session: 
     def found(words: list[str], vector: list[float] | None) -> list[str]:
         text = " ".join(words)
         answer = search(
-            session, namespace, catalog=CATALOG, text=text, top_k=50, vector=vector
+            session, namespace.index, catalog=CATALOG, text=text, top_k=50, vector=vector
         ).unwrap()
         return _keys(session, answer)
 
@@ -240,7 +242,7 @@ def test_any_number_of_hits_gives_the_first_hits_of_one_ranking(session: Session
     """Bounded check: every number of hits a caller may ask for, 1 to 50. The long run log fills
     the first rows of the list by meaning, as one file's sections did in a live search where its
     first five hits were not the first five of thirty."""
-    namespace = MemoryNamespace()
+    namespace = MemoryService()
     runs = " ".join(
         f"Night build {night} took {30 + night % 17} minutes on runner {night % 4}."
         for night in range(700)
@@ -254,7 +256,12 @@ def test_any_number_of_hits_gives_the_first_hits_of_one_ranking(session: Session
 
     def first(top_k: int) -> list[str]:
         answer = search(
-            session, namespace, catalog=CATALOG, text="red check main fix", top_k=top_k, vector=near
+            session,
+            namespace.index,
+            catalog=CATALOG,
+            text="red check main fix",
+            top_k=top_k,
+            vector=near,
         ).unwrap()
         return _keys(session, answer)
 
@@ -262,3 +269,52 @@ def test_any_number_of_hits_gives_the_first_hits_of_one_ranking(session: Session
     assert len(widest) == 13
     for top_k in range(1, 51):
         assert first(top_k) == widest[:top_k], top_k
+
+
+def test_a_search_naming_more_candidates_than_sqlite_binds_keeps_every_one(
+    session: Session,
+) -> None:
+    """Every list asks for 200 rows per namespace, so a search can name more candidate notes than
+    one SQLite statement may bind. Here the limit is lowered to 20 values and 30 notes match."""
+    namespace = MemoryService()
+    for number in range(30):
+        _save(session, f"feedback:{number}", text=f"{FEEDBACK} Visit {number}.")
+    _index(session, namespace)
+    driver = session.connection().connection.driver_connection
+    assert isinstance(driver, sqlite3.Connection)
+    _ = driver.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 20)
+    answer = search(session, namespace.index, catalog=CATALOG, text="pricing", top_k=50).unwrap()
+    assert len(_keys(session, answer)) == 30
+
+
+def test_a_semantic_search_over_the_binding_limit_still_names_a_notes_section(
+    session: Session,
+) -> None:
+    """A search by meaning reads the section of every note the vectors found before it keeps the
+    hits asked for. With SQLite's limit lowered to 20 values, 25 notes and a split note are found,
+    and the split note still names the section its best chunk came from."""
+    namespace = MemoryService()
+    runs = " ".join(f"Night build {night} took {30 + night % 17} minutes." for night in range(700))
+    repair = "Whoever's push turned main red repairs it before anything else lands."
+    _save(session, "research:main", text=f"## Night builds\n{runs}\n\n## Red checks\n{repair}")
+    for number in range(25):
+        _save(session, f"feedback:{number}", text=f"{FEEDBACK} Visit {number}.")
+    _index(session, namespace)
+    last, section = session.execute(
+        select(SearchChunkRow.chunk, SearchChunkRow.section)
+        .where(SearchChunkRow.doc_id == "record:1")
+        .order_by(SearchChunkRow.chunk.desc())
+        .limit(1)
+    ).one()
+    assert section
+    row = namespace.rows()[f"{SHARED_NAMESPACE}/record:1#{last}"]
+    near = TypeAdapter(list[float]).validate_python(row["vector"])
+    driver = session.connection().connection.driver_connection
+    assert isinstance(driver, sqlite3.Connection)
+    _ = driver.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 20)
+    answer = search(
+        session, namespace.index, catalog=CATALOG, text="", top_k=1, vector=near
+    ).unwrap()
+    [hit] = answer.hits
+    assert isinstance(hit, RecordHit)
+    assert hit.section == section

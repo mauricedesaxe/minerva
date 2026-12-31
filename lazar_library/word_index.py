@@ -47,8 +47,9 @@ WORDS = (
 a doc and leaves the old one behind, because taking words out needs the old text, or a newer SQLite
 than some Pythons carry. So a doc's number is never used again, even once its text is gone."""
 
-LAYOUT = 1
-"""Raise it when a table below, the tokenizer or the text a note is found by changes."""
+LAYOUT = 2
+"""Raise it when a table below, the tokenizer or the text a note is found by changes. 2 keeps each
+note's workspace."""
 
 _NOTES = Layout(
     ".words",
@@ -57,7 +58,8 @@ _NOTES = Layout(
         "CREATE TABLE source "
         + "(schema_version, revisions, receipt, request_key, saved_at, collections)",
         "CREATE TABLE notes (id INTEGER PRIMARY KEY, doc INTEGER NOT NULL UNIQUE, "
-        + "version INTEGER NOT NULL, collection TEXT NOT NULL, key TEXT NOT NULL, "
+        + "version INTEGER NOT NULL, workspace TEXT NOT NULL, collection TEXT NOT NULL, "
+        + "key TEXT NOT NULL, "
         + "author TEXT NOT NULL, own INTEGER NOT NULL, day TEXT NOT NULL, length INTEGER NOT NULL)",
         *WORDS,
     ),
@@ -396,12 +398,13 @@ def _add(index: sqlite3.Connection, rows: Iterable[Record], *, after: int) -> in
         documents = [(row, record_document(row)) for row in some]
         lengths = add_texts(index, [document.content for _, document in documents], after=after)
         _ = index.executemany(
-            "INSERT INTO notes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO notes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 (
                     row.id,
                     doc,
                     row.version,
+                    row.workspace,
                     row.collection,
                     row.key,
                     document.author.casefold().removeprefix("@"),

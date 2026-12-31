@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, ClassVar, override
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from returns.result import Failure, Result, Success
@@ -20,7 +21,7 @@ from lazar_library.backup_input import BackupInput
 from lazar_library.environment import Settings, read_backup_settings, read_settings
 from lazar_library.filters import SearchFilters
 from lazar_library.library import Library
-from lazar_library.namespace import ContentNamespace
+from lazar_library.namespace import Namespaces
 from lazar_library.providers import PROVIDERS, Providers, connect
 from lazar_library.runs import embed_query, index_all, index_lock
 from lazar_library.saving import put_record
@@ -28,7 +29,16 @@ from lazar_library.search import MAX_HITS, SearchMode
 from lazar_library.serving import command as serving
 from lazar_library.serving.callers import CallerName
 from lazar_library.serving.options import ServeOptions
-from lazar_library.store_records import RecordInput, get, list_records
+from lazar_library.store_moves import move
+from lazar_library.store_records import (
+    InWorkspaces,
+    ListPosition,
+    RecordInput,
+    get,
+    list_records,
+    next_fields,
+)
+from lazar_library.workspaces import SHARED, Workspace
 
 if TYPE_CHECKING:
     from lazar_library.backup import Dependencies as BackupDependencies
@@ -56,6 +66,7 @@ class Verb(BaseModel):
 class Put(Verb):
     request_key: str = Field(min_length=1, max_length=200)
     expected_version: int | None = Field(default=None, ge=0)
+    workspace: Workspace = SHARED
 
     @override
     def run(self, host: Host) -> Result[object, str]:
@@ -70,6 +81,7 @@ class Put(Verb):
                 collections=host.library.collections,
                 request_key=self.request_key,
                 expected_version=self.expected_version,
+                workspace=self.workspace,
             )
         if isinstance(saved, Failure):
             return Failure(f"{saved.failure().code}: {saved.failure().message}")
@@ -80,37 +92,76 @@ class Get(Verb):
     collection: str
     key: str
     version: int | None = Field(default=None, ge=1)
+    workspace: Workspace | None = None
 
     @override
     def run(self, host: Host) -> Result[object, str]:
         with host.library.session(host.settings.data_dir) as session:
-            found = get(session, self.collection, key=self.key, version=self.version)
+            found = get(
+                session,
+                self.collection,
+                key=self.key,
+                version=self.version,
+                workspace=self.workspace,
+            )
+        if isinstance(found, InWorkspaces):
+            return Failure(f"{found.failure.code}: {found.failure.message}")
         return Failure("missing: The record does not exist.") if found is None else Success(found)
+
+
+class NoteMove(Verb):
+    collection: str
+    key: str
+    source: Workspace
+    target: Workspace
+    request_key: str = Field(
+        default_factory=lambda: f"move-{uuid4()}", min_length=1, max_length=200
+    )
+
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        with host.library.session(host.settings.data_dir) as session:
+            moved = move(
+                session,
+                self.collection,
+                key=self.key,
+                source=self.source,
+                target=self.target,
+                request_key=self.request_key,
+            )
+        if isinstance(moved, Failure):
+            return Failure(f"{moved.failure().code}: {moved.failure().message}")
+        return Success(moved.unwrap())
 
 
 class List(Verb):
     collection: str
     tag: tuple[str, ...] = ()
     after: str | None = None
+    after_workspace: Workspace | None = None
     since: date | None = None
     until: date | None = None
     descending: bool = False
     limit: int = Field(default=50, ge=1, le=200)
+    workspace: Workspace | None = None
 
     @override
     def run(self, host: Host) -> Result[object, str]:
         with host.library.session(host.settings.data_dir) as session:
-            records, after = list_records(
+            records, following = list_records(
                 session,
                 self.collection,
-                after=self.after,
+                after=None
+                if self.after is None
+                else ListPosition(self.after, self.after_workspace),
                 tags=self.tag,
                 limit=self.limit,
                 since=self.since,
                 until=self.until,
                 descending=self.descending,
+                workspace=self.workspace,
             )
-        return Success({"records": records, "next": after})
+        return Success({"records": records, **next_fields(following)})
 
 
 class Search(SearchFilters, Verb):
@@ -123,7 +174,7 @@ class Search(SearchFilters, Verb):
 
     @override
     def run(self, host: Host) -> Result[object, str]:
-        index: ContentNamespace | None = None
+        index: Namespaces | None = None
         vector: list[float] | None = None
         if self.mode is not SearchMode.LOCAL:
             connected = connect(
@@ -135,7 +186,7 @@ class Search(SearchFilters, Verb):
             if isinstance(connected, Failure):
                 return connected
             target = connected.unwrap()
-            index = target.namespace
+            index = target.namespaces
             if self.mode is SearchMode.SEMANTIC:
                 embedded = embed_query(target, self.query, max_usd=self.max_usd)
                 if isinstance(embedded, Failure):
@@ -155,6 +206,7 @@ class Search(SearchFilters, Verb):
 class Index(Verb):
     max_usd: Decimal = Field(default=Decimal("0.10"), gt=0)
     rebuild: bool = False
+    workspaces: tuple[Workspace, ...] | None = Field(default=None, min_length=1)
 
     @override
     def run(self, host: Host) -> Result[object, str]:
@@ -176,6 +228,7 @@ class Index(Verb):
                 library=host.library,
                 max_usd=self.max_usd,
                 rebuild=self.rebuild,
+                workspaces=self.workspaces,
             )
         if run.stopped is not None:
             return Failure(
@@ -285,6 +338,7 @@ VERBS: dict[str, type[Verb]] = {
     "access add": AccessAdd,
     "access list": AccessList,
     "access remove": AccessRemove,
+    "note move": NoteMove,
 }
 
 
@@ -338,18 +392,22 @@ def _parser() -> argparse.ArgumentParser:
         "--request-key", required=True, help="a repeat with the same key and record changes nothing"
     )
     _ = put.add_argument("--expected-version", help="the version this replaces; 0 for a new record")
+    _ = put.add_argument("--workspace", help="where it lives; shared by default")
 
     read = verb("get", "read one record")
     _ = read.add_argument("collection")
     _ = read.add_argument("key")
     _ = read.add_argument("--version", help="an earlier version")
+    _ = read.add_argument("--workspace", help="by default whichever one holds the key")
 
     listing = verb("list", "page through a collection by key")
     _ = listing.add_argument("collection")
     _ = listing.add_argument("--tag", action="append", help="repeat it to need every tag")
     _ = listing.add_argument("--after", help="the `next` key of the page before")
+    _ = listing.add_argument("--after-workspace", help="the `next_workspace` of the page before")
     _ = listing.add_argument("--limit")
     _ = listing.add_argument("--descending", action="store_true")
+    _ = listing.add_argument("--workspace", help="only this one; every workspace by default")
     _add_days(listing)
 
     find = verb("search", "find records and Git files")
@@ -361,6 +419,7 @@ def _parser() -> argparse.ArgumentParser:
     _ = find.add_argument("--max-usd", help="refuse a query that would cost more")
     for name in ("collection", "project", "kind", "status", "tag", "author"):
         _ = find.add_argument(f"--{name}")
+    _add_workspaces(find, "search only these; every one by default")
     _add_days(find)
 
     index = verb("index", "send what changed to the search index")
@@ -368,10 +427,35 @@ def _parser() -> argparse.ArgumentParser:
     _ = index.add_argument(
         "--rebuild", action="store_true", help="send every record again, as after a restore"
     )
+    _add_workspaces(index, "only their records, and the Git projects declared for them")
     _add_backup(verbs.add_parser("backup", help="copy the store to S3 storage, and restore it"))
     _add_serve(verb("serve", "share the store over MCP with other computers, people and agents"))
     _add_access(verbs.add_parser("access", help="say who may call the server"))
+    _add_note(verbs.add_parser("note", help="move a record to another workspace"))
     return parser
+
+
+def _add_workspaces(parser: argparse.ArgumentParser, about: str) -> None:
+    _ = parser.add_argument(
+        "--workspace", dest="workspaces", action="append", help=f"repeat it for more; {about}"
+    )
+
+
+def _add_note(parser: argparse.ArgumentParser) -> None:
+    operations = parser.add_subparsers(metavar="operation", required=True)
+    moving = operations.add_parser(
+        "move",
+        help="move a record and its versions to another workspace",
+        argument_default=argparse.SUPPRESS,
+    )
+    moving.set_defaults(command="note move")
+    _ = moving.add_argument("collection")
+    _ = moving.add_argument("key")
+    _ = moving.add_argument("--from", dest="source", required=True, help="the workspace it is in")
+    _ = moving.add_argument("--to", dest="target", required=True, help="the workspace it goes to")
+    _ = moving.add_argument(
+        "--request-key", help="a repeat with the same key changes nothing; one is made by default"
+    )
 
 
 def _add_serve(parser: argparse.ArgumentParser) -> None:

@@ -26,10 +26,10 @@ from lazar_library.store import open_session, write
 from lazar_library.store_records import RecordInput, delete, list_records, put
 from lazar_library.store_records_models import Record
 from lazar_library.vectors import SearchIndex
-from tests.fakes import FakeGemini
-from tests.git_repository import Repository
+from tests.fakes import LIBRARY_NAMESPACE, FakeGemini
+from tests.git_repository import PROJECT, Repository
 from tests.host import CATALOG, SEARCHABLE
-from tests.library_namespace import MemoryNamespace
+from tests.library_namespace import MemoryService
 
 
 @pytest.fixture
@@ -38,9 +38,9 @@ def session(tmp_path: Path) -> Iterator[Session]:
         yield store.session
 
 
-def _target(namespace: MemoryNamespace, gemini: FakeGemini | None = None) -> SearchIndex:
+def _target(namespace: MemoryService, gemini: FakeGemini | None = None) -> SearchIndex:
     client = GeminiClient(api_key="test", post=gemini or FakeGemini(), sleep=lambda _: None)
-    return SearchIndex(namespace, client, dims=4)
+    return SearchIndex(namespace.index, client, dims=4)
 
 
 def _save(
@@ -65,7 +65,7 @@ def _save(
     _ = put(session, value, request_key=f"{key}@{step}").unwrap()
 
 
-def _index_all(session: Session, namespace: MemoryNamespace) -> None:
+def _index_all(session: Session, namespace: MemoryService) -> None:
     target = _target(namespace)
     while (
         index_records(session, target, searchable=SEARCHABLE, max_usd=Decimal("0.10"))
@@ -94,7 +94,7 @@ _DAYS = (None, *(date(2026, 11, day) for day in range(1, 6)))
 def test_a_listing_and_a_search_hold_the_same_notes_for_every_window(session: Session) -> None:
     """Rule: for any since and until, a listing and a search agree, and a note counts on
     the day it holds from, else the UTC day it occurred, else the one it was saved."""
-    namespace, days = MemoryNamespace(), dict[str, date]()
+    namespace, days = MemoryService(), dict[str, date]()
     cases = itertools.product(_OCCURRED.items(), _HOLDS_FROM, _CREATED.items())
     for number, ((occurred, occurred_day), holds_from, (created, created_day)) in enumerate(cases):
         key = f"research:{number}"
@@ -112,7 +112,7 @@ def test_a_listing_and_a_search_hold_the_same_notes_for_every_window(session: Se
         if indexed:
             _index_all(session, namespace)
         else:
-            namespace.known_attributes |= {"tags", "published_at", "collection", "chunk"}
+            namespace.shared.known_attributes |= {"tags", "published_at", "collection", "chunk"}
         for since, until in itertools.product(_DAYS, _DAYS):
             expected = {
                 key
@@ -122,7 +122,7 @@ def test_a_listing_and_a_search_hold_the_same_notes_for_every_window(session: Se
             listed, _ = list_records(session, "note", since=since, until=until, limit=50)
             answer = search(
                 session,
-                namespace,
+                namespace.index,
                 catalog=CATALOG,
                 text="pricing",
                 top_k=50,
@@ -167,7 +167,7 @@ def _wanted(labels: _Labels, asked: tuple[str | None, str | None, str | None]) -
 def test_no_matching_note_goes_missing_unsaid_whatever_was_edited(session: Session) -> None:
     """Rule: whatever a note was when it was indexed and whatever it became, a search returns it
     or names it as waiting exactly when it matches now, and never returns one that does not."""
-    namespace, now = MemoryNamespace(), dict[str, _Labels]()
+    namespace, now = MemoryService(), dict[str, _Labels]()
     before: list[_Labels | None] = [None, *_LABELS]
     cases = list(enumerate(itertools.product(before, _LABELS)))
     for number, (old, _) in cases:
@@ -188,7 +188,7 @@ def test_no_matching_note_goes_missing_unsaid_whatever_was_edited(session: Sessi
             {"project": project, "kind": kind, "status": status}, strict=False
         )
         answer = search(
-            session, namespace, catalog=CATALOG, text="pricing", top_k=300, filters=filters
+            session, namespace.index, catalog=CATALOG, text="pricing", top_k=300, filters=filters
         ).unwrap()
         found = {rows[hit.record_id].key for hit in answer.hits if isinstance(hit, RecordHit)}
         named = {name.removeprefix("note/") for name in answer.records.unmatched}
@@ -278,14 +278,15 @@ def test_the_git_index_mirrors_git_after_any_change_and_any_failed_write(
     for history in histories:
         for broken_run in range(len(history)):
             for broken_write in itertools.count(1):
-                namespace, broke = MemoryNamespace(), False
+                namespace, broke = MemoryService(), False
                 for run, state in enumerate(history):
                     _ = repository.git("update-ref", "refs/heads/main", commits[state])
+                    git_rows = namespace.namespace(f"{LIBRARY_NAMESPACE}.git.{PROJECT.name}")
                     if run == broken_run:
-                        namespace.failing_writes.add(namespace.writes + broken_write)
+                        git_rows.failing_writes.add(git_rows.writes + broken_write)
                     done = index_git(_target(namespace), repository.home, max_usd=Decimal("0.10"))
                     broke = broke or isinstance(done, Failure)
-                    namespace.failing_writes.clear()
+                    git_rows.failing_writes.clear()
                 if not broke:
                     break
                 held = _texts_by_file(namespace)
@@ -298,7 +299,7 @@ def test_the_git_index_mirrors_git_after_any_change_and_any_failed_write(
                     for path, text in zip(_FILES, history[-1], strict=True)
                     for heading, body in _SECTIONS[text].items()
                 ), case
-                for row in namespace.rows.values():
+                for row in namespace.rows().values():
                     assert row["vector"] == gemini.vector(str(row["content"]), dims=4), case
                 unheld = Counter(
                     text
@@ -310,17 +311,17 @@ def test_the_git_index_mirrors_git_after_any_change_and_any_failed_write(
     assert checked > 600
 
 
-def _texts_by_file(namespace: MemoryNamespace) -> dict[str, set[str]]:
+def _texts_by_file(namespace: MemoryService) -> dict[str, set[str]]:
     """The section texts each file's rows hold, by the file's id."""
     found: dict[str, set[str]] = {}
-    for row in namespace.rows.values():
+    for row in namespace.rows().values():
         found.setdefault(str(row["parent"]), set()).add(str(row["content"]))
     return found
 
 
-def _held_sections(namespace: MemoryNamespace) -> list[tuple[str, str, str]]:
+def _held_sections(namespace: MemoryService) -> list[tuple[str, str, str]]:
     """A list, so a section the index holds twice is seen."""
     return sorted(
         (str(row["path"]), str(row["heading"]), str(row["content"]).rsplit("\n\n", 1)[-1])
-        for row in namespace.rows.values()
+        for row in namespace.rows().values()
     )

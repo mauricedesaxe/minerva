@@ -28,6 +28,8 @@ Then give the address and the token to your MCP client. Many read a file like th
 
 The server has six tools: `save`, `read`, `list`, `search`, `versions` and `index_status`. `GET /health` answers `{"status": "ok"}` without a token, and says nothing else.
 
+`save` takes a `workspace`, `shared` by default. `read`, `versions` and `list` take one to say which workspace to read, and `search` takes a list of `workspaces`. Each result names its record's workspace, and each Git result the workspaces its project names, or none when every search reads it. [Workspaces](../README.md#workspaces) do not limit access yet: every token reaches every workspace.
+
 A program on the same computer can start the server itself with `lazar-library serve --stdio`. That way needs no token, because whoever can start it can already read the file. Its saves are recorded under `local`, like the command's.
 
 ## Who may call

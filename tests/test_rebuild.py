@@ -14,7 +14,7 @@ from lazar_library.store_records import RecordInput, delete, put
 from lazar_library.vectors import SearchIndex
 from tests.fakes import FakeGemini
 from tests.host import LIBRARY
-from tests.library_namespace import MemoryNamespace
+from tests.library_namespace import MemoryNamespace, MemoryService
 
 _VECTOR = TypeAdapter(list[float])
 _BODY = " ".join(["The kettle sings."] * 60)
@@ -45,9 +45,9 @@ that shrinks, a deletion, a new id."""
 
 
 def _run(
-    session: Session, namespace: MemoryNamespace, *, gemini: FakeGemini, rebuild: bool = False
+    session: Session, service: MemoryService, *, gemini: FakeGemini, rebuild: bool = False
 ) -> IndexRun:
-    target = SearchIndex(namespace, GeminiClient("test", post=gemini), dims=4)
+    target = SearchIndex(service.index, GeminiClient("test", post=gemini), dims=4)
     return index_all(session, target, library=LIBRARY, max_usd=Decimal(1), rebuild=rebuild)
 
 
@@ -58,7 +58,8 @@ def test_a_rebuild_gives_the_index_a_restored_store_needs(tmp_path: Path) -> Non
     each write of the rebuild made to fail once and an ordinary run after it. A store with no
     record yet has nothing to carry the mark of an unfinished rebuild, so there the rebuild itself
     is run again."""
-    live, namespace, embedder = tmp_path / "live", MemoryNamespace(), FakeGemini()
+    live, service, embedder = tmp_path / "live", MemoryService(), FakeGemini()
+    namespace = service.shared
     live.mkdir()
     expected: list[dict[str, dict[str, object]]] = [{}]
     with open_session(live) as store:
@@ -70,7 +71,7 @@ def test_a_rebuild_gives_the_index_a_restored_store_needs(tmp_path: Path) -> Non
             else:
                 note = RecordInput(collection="note", key=key, title="", text=text, data={})
                 _ = put(store.session, note, request_key=f"{key}@{step}").unwrap()
-            _ = _run(store.session, namespace, gemini=embedder)
+            _ = _run(store.session, service, gemini=embedder)
             expected.append(dict(namespace.rows))
             (tmp_path / str(step)).mkdir()
             copy_committed(live / DB_FILE, tmp_path / str(step) / DB_FILE)
@@ -78,7 +79,8 @@ def test_a_rebuild_gives_the_index_a_restored_store_needs(tmp_path: Path) -> Non
     broken = 0
     for step, held in itertools.product(range(len(expected)), ({}, expected[-1])):
         for broken_write in itertools.count(1):
-            index, gemini = MemoryNamespace(), FakeGemini()
+            restored_service, gemini = MemoryService(), FakeGemini()
+            index = restored_service.shared
             if held:
                 index.rows, index.known_attributes = dict(held), set(namespace.known_attributes)
             index.failing_writes = {broken_write}
@@ -86,10 +88,10 @@ def test_a_rebuild_gives_the_index_a_restored_store_needs(tmp_path: Path) -> Non
             restored.mkdir()
             copy_committed(tmp_path / str(step) / DB_FILE, restored / DB_FILE)
             with open_session(restored) as store:
-                run = _run(store.session, index, gemini=gemini, rebuild=True)
+                run = _run(store.session, restored_service, gemini=gemini, rebuild=True)
                 broke = run.stopped is not None
                 if broke:
-                    run = _run(store.session, index, gemini=gemini, rebuild=step == 0)
+                    run = _run(store.session, restored_service, gemini=gemini, rebuild=step == 0)
             case = (step, bool(held), broken_write)
             assert (run.stopped, run.pending, run.embedded, run.deleted) == (None, 0, 0, 0), case
             assert _held(index, embedder.embedded) == due[step], case

@@ -18,7 +18,7 @@ from lazar_library.store_schema import Schema
 LEGACY_VERSION = 2
 READER = Schema(
     Path(__file__).parent / "host_migrations",
-    "reader_0002",
+    "reader_0003",
     legacy_version=LEGACY_VERSION,
     unversioned=((("table", "items"),),),
 )
