@@ -6,10 +6,13 @@ The rules, checked on the real code for every place a restore into the live stor
 1. The old store's rows are still there, in place or moved aside.
 2. A replica path only ever receives one store's history.
 3. Whatever broke, the next plain start works and replicates what then stands at the store's place.
+4. If the storage fails, the restore either succeeds, or the old store is still in place and its
+   backup runs. Version 0.3.0 broke this.
 
 A process that dies is played by an exception raised at each line of the replication modules that a
 run reaches. A service that fails is played by each call to storage or launchd failing, before it
-took effect and after. Each different state left behind is then followed by a restart of the
+took effect and after. Storage also fails for good, from each of its calls on. Each different state
+left behind is then followed by a restart of the
 computer, a write, a start and another restore, and a start or a write may itself die at each line.
 """
 
@@ -19,6 +22,7 @@ import tempfile
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from itertools import product
 from pathlib import Path
 from types import FrameType
 from typing import TYPE_CHECKING
@@ -36,9 +40,11 @@ from lazar_library.object_storage import (
 )
 from lazar_library.replica_domain import Ran, configured
 from tests.backup_world import (
+    SOURCES,
     Terminal,
     World,
     channels,
+    restore_from,
     seed_channels,
     store_bytes,
 )
@@ -81,15 +87,24 @@ def dies_at(step: int, action: Callable[[], object]) -> bool:
 
 @dataclass
 class Fault:
-    """Fails one call to storage or launchd, counted from 1. A lost reply took effect first."""
+    """Fails one call to storage or launchd, counted from 1. A lost reply took effect first. In an
+    outage, storage fails from that call on, and launchd works."""
 
     call: int = 0
     lost_reply: bool = False
+    outage: bool = False
     made: int = 0
+    storage_failed: bool = False
 
-    def strikes(self) -> bool:
+    def strikes(self, *, storage: bool) -> bool:
         self.made += 1
-        return self.made == self.call
+        struck = storage and self.made >= self.call if self.outage else self.made == self.call
+        self.storage_failed |= struck and storage
+        return struck
+
+    def takes_effect(self) -> bool:
+        """Only the first call of an outage can have reached the storage."""
+        return self.lost_reply and self.made == self.call
 
 
 type Files = tuple[tuple[str, bytes | None], ...]
@@ -150,8 +165,8 @@ class Computer(World):
 
     def _launchctl(self, argv: Sequence[str], launch: Callable[[Sequence[str]], Ran]) -> Ran:
         self.agent_uploads()
-        strikes = argv[0] != "print" and self.fault.strikes()
-        if strikes and not self.fault.lost_reply:
+        strikes = argv[0] != "print" and self.fault.strikes(storage=False)
+        if strikes and not self.fault.takes_effect():
             return Ran(5, "refused")
         ran = launch(argv)
         if argv[0] == "bootstrap":
@@ -171,9 +186,9 @@ class Computer(World):
             call: Callable[P, Result[T, StorageError]],
         ) -> Callable[P, Result[T, StorageError]]:
             def attempt(*args: P.args, **kwargs: P.kwargs) -> Result[T, StorageError]:
-                if not self.fault.strikes():
+                if not self.fault.strikes(storage=True):
                     return call(*args, **kwargs)
-                if self.fault.lost_reply:
+                if self.fault.takes_effect():
                     _ = call(*args, **kwargs)
                 return Failure(Unavailable("Call", "no reply"))
 
@@ -230,6 +245,15 @@ class Computer(World):
         paths = [path for path, _rows in self.received]
         assert len(paths) == len(set(paths)), f"one path took two stores after {story}"
 
+    def check_left_in_place(self, code: int, story: str) -> None:
+        """What a restore with this exit code may leave when only the storage failed."""
+        story = f"{story}: {self.run.text}"
+        assert channels(self.deps.store) == (OLD if code else RESTORED), story
+        assert self.launchd.loaded == self.deps.launchd, story
+        assert not self.deps.runtime.hold.exists(), story
+        self.check(story)
+        self.check_a_plain_start_replicates(story)
+
     def copies(self) -> list[Path]:
         store = self.deps.store
         found = [store, *store.parent.glob(f"{store.name}.before-restore-*")]
@@ -276,15 +300,36 @@ def _states_a_broken_restore_leaves(computer: Computer) -> dict[State, str]:
     assert channels(computer.deps.store) == RESTORED
     _ = left.setdefault(computer.save(), "a whole restore")
     calls = computer.fault.made
-    for lost_reply in (False, True):
-        for call in range(1, calls + 1):
-            computer.load(healthy)
-            computer.fault = Fault(call, lost_reply)
-            _ = restore()
-            assert computer.fault.made >= call
-            computer.fault = Fault()
-            _ = left.setdefault(computer.save(), f"a restore whose call {call} failed")
+    for lost_reply, outage, call in product((False, True), (False, True), range(1, calls + 1)):
+        computer.load(healthy)
+        computer.fault = Fault(call, lost_reply, outage)
+        _ = restore()
+        assert computer.fault.made >= call
+        computer.fault = Fault()
+        story = f"a restore whose call {call} failed, {lost_reply=}, {outage=}"
+        _ = left.setdefault(computer.save(), story)
     return left
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_storage_that_fails_leaves_the_old_store_in_place_and_its_backup_running(
+    computer: Computer, tmp_path: Path, *, source: str
+) -> None:
+    given = restore_from(source, computer, folder=tmp_path)
+    healthy = computer.save()
+    assert computer.run("restore", replace=True, **given) == 0, computer.run.text
+    calls = computer.fault.made
+    refused = 0
+    for lost_reply, outage, call in product((False, True), (False, True), range(1, calls + 1)):
+        computer.load(healthy)
+        computer.fault = Fault(call, lost_reply, outage)
+        code = computer.run("restore", replace=True, **given)
+        if computer.fault.storage_failed:
+            computer.fault = Fault()
+            computer.check_left_in_place(code, f"{call=} {lost_reply=} {outage=}")
+            refused += code
+    # A restore from a local file needs storage only where it restarts the backup itself.
+    assert (refused > 0) == (computer.deps.launchd or source != "file")
 
 
 def test_whatever_breaks_a_restore_the_old_store_survives_and_its_path_takes_no_other(

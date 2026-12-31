@@ -3,8 +3,9 @@
 `install` sets up the launchd agent that keeps Litestream running on macOS, and `run` replicates in
 the foreground on any system. `uninstall` ends the agent and deletes the key. `status` reports the
 last upload. `restore` rebuilds the store from the replica, at its latest upload or at a point in
-time, or from a gzip copy of a store. It verifies the copy before it writes anything, and a restore
-into the live store starts a new replica path.
+time, or from a gzip copy of a store. It verifies the copy before it writes anything. A restore into
+the live store starts a new replica path, and where it restarts the agent itself, it names that path
+in the bucket before it touches the store.
 """
 
 import gzip
@@ -180,6 +181,11 @@ def _span(seconds: float) -> str:
 
 def restore(deps: Dependencies, request: RestoreRequest) -> int:
     """Verify a copy and write it. A request's `target` defaults to the store."""
+    if request.path is not None:
+        named = parse_path(request.path, path_prefix=deps.replication.settings.path_prefix)
+        if isinstance(named, Failure):
+            deps.log(f"Error: {describe_replica(named.failure())}.")
+            return 1
     live = deps.replication.store
     target = request.target or deps.data_dir / deps.replication.settings.db_file
     if target.resolve() != live.resolve():
@@ -212,8 +218,9 @@ def _restore_beside(deps: Dependencies, request: RestoreRequest, *, target: Path
 
 
 def _restore_live(deps: Dependencies, request: RestoreRequest, *, target: Path) -> int:
-    """Replace the store that replicates. Its agent stops first, and the record of its replica path
-    goes before the swap, so however this ends, the restored store can only start a new path."""
+    """Replace the store that replicates. Its agent stops first. Then the bucket names a new path,
+    while a refusal can still leave the old store in place. The record of the old path goes before
+    the swap, so however this ends, the restored store can only start a new path."""
     stamp = _stamp(deps)
     if _blocked(deps, target, stamp=stamp, replace=request.replace):
         return 1
@@ -227,9 +234,16 @@ def _restore_live(deps: Dependencies, request: RestoreRequest, *, target: Path) 
         _checkpoint(deps, target)
         if _blocked(deps, target, stamp=stamp, replace=request.replace):
             return _resume(deps)
+        prepared = _prepare_restart(deps)
+        if isinstance(prepared, Failure):
+            deps.log(
+                "Error: a new replica path could not be prepared, because "
+                + f"{describe_replica(prepared.failure())}. The store is unchanged."
+            )
+            return _resume(deps)
         replica.forget(deps.replication)
         _swap(deps, made.unwrap(), target=target, stamp=stamp)
-    return _replicate_anew(deps)
+    return _replicate_anew(deps, prepared.unwrap())
 
 
 def _work_dir(target: Path) -> TemporaryDirectory[str]:
@@ -270,33 +284,48 @@ def _stopped(deps: Dependencies) -> bool:
 
 
 def _resume(deps: Dependencies) -> int:
-    """The store was not touched, so replication continues on its current path."""
+    """The store was not touched, so replication continues. `install` also mends a pointer whose
+    write took effect although its reply was lost. If the storage does not answer it, the agent
+    goes back to the path it had."""
     if not deps.replication.launchd:
         deps.replication.runtime.hold.unlink(missing_ok=True)
         return 1
     resumed = replica.install(deps.replication)
-    if isinstance(resumed, Failure):
-        deps.log(
-            f"Error: replication did not resume, because {describe_replica(resumed.failure())}. "
-            + "Run `backup install`."
-        )
+    if isinstance(resumed, Success):
+        return 1
+    why = describe_replica(resumed.failure())
+    if isinstance(replica.reload(deps.replication), Failure):
+        deps.log(f"Error: replication did not resume, because {why}. Run `backup install`.")
+        return 1
+    deps.log(
+        "Warning: replication resumed on the path it had, but the bucket could not be checked, "
+        + f"because {why}. Run `backup install` once that is fixed."
+    )
     return 1
 
 
-def _replicate_anew(deps: Dependencies) -> int:
-    """Start on a new path, or say how to where a service manager does the starting."""
+def _prepare_restart(deps: Dependencies) -> Result[replica.Prepared | None, ReplicaError]:
+    """None where `backup run` starts replication and names the new path, so there a restore from a
+    local file needs no storage."""
     if not deps.replication.launchd:
+        return Success(None)
+    return replica.prepare(deps.replication, anew=True)
+
+
+def _replicate_anew(deps: Dependencies, prepared: replica.Prepared | None) -> int:
+    """Start on the new path, or say how to where a service manager does the starting."""
+    if prepared is None:
         deps.replication.runtime.hold.unlink(missing_ok=True)
         deps.out("Start `backup run` to replicate it to a new path.\n")
         return 0
-    installed = replica.install(deps.replication)
-    if isinstance(installed, Failure):
+    started = replica.start(deps.replication, prepared)
+    if isinstance(started, Failure):
         deps.log(
             "Error: the store is restored, but replication did not restart, because "
-            + f"{describe_replica(installed.failure())}. Run `backup install`."
+            + f"{describe_replica(started.failure())}. Run `backup install`."
         )
         return 1
-    deps.out(f"Replicating to the new path {deps.place(installed.unwrap())}.\n")
+    deps.out(f"Replicating to the new path {deps.place(started.unwrap())}.\n")
     return 0
 
 
