@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel
 
-from lazar_library.workspaces import SHARED
+from minerva.workspaces import SHARED
 from tools.loadtest.drive import Call, Drive, Found, Pace, call_once, started
 from tools.loadtest.inside import Saved
 from tools.loadtest.measure import (
@@ -457,7 +457,7 @@ def _probe(target: Target, asked: Sequence[Saved], *, began: float) -> Probe:
     try:
         _ = run(
             *target.command(),
-            *("lazar-library", "backup", "restore", "--target", f"{folder}/library.sqlite3"),
+            *("minerva", "backup", "restore", "--target", f"{folder}/library.sqlite3"),
             seconds=PROBE_SECONDS,
         )
         checked = verify(target, asked, data_dir=folder)

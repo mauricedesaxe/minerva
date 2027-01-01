@@ -32,7 +32,7 @@ STORAGE_IMAGE = "versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c4143499
 DOCKER = shutil.which("docker") or "/usr/bin/docker"
 BLOCK = re.compile(r"^```\w+ (\S+)\n(.*?)^```$", re.DOTALL | re.MULTILINE)
 TOKEN = re.compile(r"lzl_[\w-]+")
-IMAGE = re.compile(r"ghcr\.io/mauricedesaxe/lazar-library:[\w.]+")
+IMAGE = re.compile(r"ghcr\.io/mauricedesaxe/minerva:[\w.]+")
 DRILL = re.compile(r"Saved last, in drill-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.")
 REPLICA = re.compile(r"lazar-library/replica-\w+")
 NOBODY_YET = "Nobody has a token yet"
@@ -63,7 +63,7 @@ def built_image() -> str:
     """The guide names the version of this source, and that image is here already. Otherwise Docker
     would fetch a published one, and this would check that instead."""
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-    image = f"ghcr.io/mauricedesaxe/lazar-library:{version}"
+    image = f"ghcr.io/mauricedesaxe/minerva:{version}"
     named = set(IMAGE.findall(guide_text()))
     check(f"the guide names only {image}", passed=named == {image})
     return docker("image", "inspect", "--format", "{{.Id}}", image)
@@ -297,7 +297,7 @@ def follow(server: Server, *, storage: str, image: str) -> None:
 
     check("the drill lists the note", passed="idea:mint-tea" in server.follow("drill"))
     _ = server.run(
-        "docker compose exec library lazar-library backup restore --replace",
+        "docker compose exec library minerva backup restore --replace",
         refused="another restore",
     )
 
@@ -321,7 +321,7 @@ def follow(server: Server, *, storage: str, image: str) -> None:
     _ = server.run(keep_list)
     check("everyone is who they were", passed=callers(server.folder) == everyone)
     _ = server.run(
-        "docker compose exec library lazar-library access add grace --new-token",
+        "docker compose exec library minerva access add grace --new-token",
         refused="a removed name is never used again",
     )
     save(again, "after-the-loss", by="ada")

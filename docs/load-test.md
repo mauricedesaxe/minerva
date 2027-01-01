@@ -36,7 +36,7 @@ A run may be published only when it finished every part it was asked for, and ea
 You need Docker, and this repository with `uv sync --locked --all-extras`. Build the image, then run:
 
 ```sh
-docker build --tag lazar-library-loadtest:local .
+docker build --tag minerva-loadtest:local .
 uv run python -m tools.loadtest run --notes 10000,100000 --callers 10,50,200,1000 \
   --pace normal,nonstop --seconds 120 --processors 8 --memory 8g --durability --out results.json \
   && uv run python -m tools.loadtest report results.json --out results.md
@@ -51,7 +51,7 @@ The run seeds, kills and deletes on that server, so it must be one set up for th
 ```sh
 railway ssh -- sh -c 'echo MARK > /data/.loadtest-disposable'
 uv run python -m tools.loadtest remote --url https://library.example.com --exec "railway ssh --" \
-  --disposable-id MARK --image ghcr.io/OWNER/lazar-library@sha256:DIGEST --notes 10000,100000 \
+  --disposable-id MARK --image ghcr.io/OWNER/minerva@sha256:DIGEST --notes 10000,100000 \
   --durability --new-disk-command "./move-to-new-volume.sh" \
   --held-off-command "./old-server-stayed-down.sh" --cost-usd 1.20 \
   --out results.json && uv run python -m tools.loadtest report results.json --out results.md

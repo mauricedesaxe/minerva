@@ -1,1 +1,1 @@
-"""The default schema: one revision that creates the library's own tables and nothing else."""
+from minerva.baseline import *  # noqa: F403  # Preserve legacy typed imports.

@@ -2,8 +2,8 @@
 
 Your tables can share the file. Give `Library` a `Schema` that names your [Alembic](https://alembic.sqlalchemy.org/) folder and its newest revision:
 
-- `env.py` imports `run_revisions` from `lazar_library.migrations.runner` and calls it.
-- Your first revision runs `op.execute` on each statement in `lazar_library.library_tables.LIBRARY_TABLES`, then creates your tables.
+- `env.py` imports `run_revisions` from `minerva.migrations.runner` and calls it.
+- Your first revision runs `op.execute` on each statement in `minerva.library_tables.LIBRARY_TABLES`, then creates your tables.
 - A later revision runs each statement in `CALLERS`, from the same module. It adds who made each save.
 - The next one calls `set_aside_dependents(op.get_bind())`, then runs each statement in `WORKSPACES` and each it returned, from the same module. It keeps your views, triggers and indexes of `records`.
 

@@ -15,7 +15,7 @@ from typing import ClassVar
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from lazar_library.workspaces import SHARED
+from minerva.workspaces import SHARED
 from tools.loadtest.inside import SEARCHED, SEED, Saved, note, seeded_key
 
 NORMAL_SECONDS = 10.0

@@ -7,7 +7,7 @@ The [README](../README.md#share-it-with-other-computers-and-people) shows how to
 A token travels with each call, so the connection has to be encrypted. Pick one:
 
 - **Tailscale.** Leave the server on 127.0.0.1 and run `tailscale serve --bg --https=8443 8000` beside it, with a port that `tailscale serve status` does not list. Your tailnet then reaches it at `https://COMPUTER.TAILNET.ts.net:8443/mcp`. The certificate puts the name `COMPUTER.TAILNET.ts.net` into public logs for good, so rename the computer in Tailscale first if its name is private.
-- **Another VPN that encrypts.** Listen on the computer's address in it, such as `lazar-library serve --host 10.0.0.5`.
+- **Another VPN that encrypts.** Listen on the computer's address in it, such as `minerva serve --host 10.0.0.5`.
 - **A public server.** Leave the server on 127.0.0.1, and put a proxy with an HTTPS certificate in front.
 
 `serve` refuses to listen on any address but this computer's own until someone has a token.
@@ -32,7 +32,7 @@ The server has seven tools: `save`, `delete`, `read`, `list`, `search`, `version
 
 A deleted record leaves `read`, `list`, `search` and the index, and its key cannot be saved again in that workspace. Its versions are kept, so `read` with a `version` still shows each. The delete's answer is the record one version later, with `deleted_at`. `delete` takes an `expected_version` as `save` does, and a collection that guards every save needs it.
 
-A program on the same computer can start the server itself with `lazar-library serve --stdio`. That way needs no token, because whoever can start it can already read the file. Its saves are recorded under `local`, like the command's.
+A program on the same computer can start the server itself with `minerva serve --stdio`. That way needs no token, because whoever can start it can already read the file. Its saves are recorded under `local`, like the command's.
 
 ## Who may call
 
@@ -65,16 +65,16 @@ The server uses your own Git sign-in, and never asks for a password.
 
 ## Your own kinds, collections and apps
 
-A program that [adds its own](../README.md#add-your-own-kinds-and-collections) has `serve` and `access` too, with its kinds and collections in the tools. To run the server inside your own web app, serve `lazar_library.serving.server.create_app`.
+A program that [adds its own](../README.md#add-your-own-kinds-and-collections) has `serve` and `access` too, with its kinds and collections in the tools. To run the server inside your own web app, serve `minerva.serving.server.create_app`.
 
 ## Keep the server running
 
-Any service manager can. With systemd, put your variables in `~/.config/lazar-library.env`, one `NAME=value` per line, and run `chmod 600` on it. Then save this as `~/.config/systemd/user/lazar-library.service`:
+Any service manager can. With systemd, put your variables in `~/.config/minerva.env`, one `NAME=value` per line, and run `chmod 600` on it. Then save this as `~/.config/systemd/user/minerva.service`:
 
 ```ini
 [Service]
-EnvironmentFile=%h/.config/lazar-library.env
-ExecStart=%h/.local/bin/lazar-library serve
+EnvironmentFile=%h/.config/minerva.env
+ExecStart=%h/.local/bin/minerva serve
 Restart=always
 RestartSec=10
 
@@ -83,7 +83,7 @@ WantedBy=default.target
 ```
 
 ```sh
-systemctl --user enable --now lazar-library
+systemctl --user enable --now minerva
 loginctl enable-linger
 ```
 

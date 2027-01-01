@@ -7,8 +7,8 @@ A backup counts only once you have restored it. Do both drills before anyone rel
 This changes nothing in the library and needs no stop:
 
 ```sh drill
-docker compose exec library lazar-library backup restore --target /data/drill/library.sqlite3
-docker compose exec --env LAZAR_LIBRARY_DATA_DIR=/data/drill library lazar-library list note
+docker compose exec library minerva backup restore --target /data/drill/library.sqlite3
+docker compose exec --env MINERVA_DATA_DIR=/data/drill library minerva list note
 docker compose exec library rm -r /data/drill
 ```
 
@@ -21,10 +21,10 @@ The middle command lists the notes in the backup.
 ```sh lose
 drill="drill-$(docker compose exec -T library python3 -c 'import uuid; print(uuid.uuid4())')" &&
 echo '{"collection":"note","key":"idea:'$drill'","title":"Drill","text":"Saved last, in '$drill'.","data":{"kind":"idea"}}' |
-  docker compose exec -T library lazar-library put --request-key "$drill" &&
+  docker compose exec -T library minerva put --request-key "$drill" &&
 docker compose stop &&
-docker compose run --rm library lazar-library backup restore --target "/data/$drill/library.sqlite3" &&
-docker compose run --rm --env LAZAR_LIBRARY_DATA_DIR="/data/$drill" library lazar-library get note "idea:$drill" &&
+docker compose run --rm library minerva backup restore --target "/data/$drill/library.sqlite3" &&
+docker compose run --rm --env MINERVA_DATA_DIR="/data/$drill" library minerva get note "idea:$drill" &&
 docker compose run --rm library rm -r "/data/$drill"
 ```
 
@@ -39,20 +39,20 @@ From here on, the steps are the same as after a real loss. On a new server, firs
 **Restore before you add anyone or start.** A server that starts with an empty library begins a new backup, and a restore then finds that one.
 
 ```sh recover
-docker compose run --rm library lazar-library backup restore
+docker compose run --rm library minerva backup restore
 ```
 
 The tokens were lost with the disk. Your copy of `people.json` says who had one. Give each person a new one, with `--new-token` because their names are already in the notes. For each one whose `kind` is `agent`, add `--agent`:
 
 ```sh recover
-docker compose run --rm library lazar-library access add ada --new-token
-docker compose run --rm library lazar-library access add research-bot --agent --new-token
+docker compose run --rm library minerva access add ada --new-token
+docker compose run --rm library minerva access add research-bot --agent --new-token
 ```
 
 Then add each one that has a `removed_at`, and remove them again at once. That way nobody else is ever given the name:
 
 ```sh recover
-docker compose run --rm library sh -c 'lazar-library access add grace --new-token > /dev/null && lazar-library access remove grace'
+docker compose run --rm library sh -c 'minerva access add grace --new-token > /dev/null && minerva access remove grace'
 ```
 
 Clone your Git repositories again, if you search them. Then [finish the restore](#finish-a-restore), and save the list of people again.
@@ -69,7 +69,7 @@ docker compose exec library wait-for-backup
 If you search by meaning, also build the index again. It can hold text that the restored notes do not. If this breaks off, run it again:
 
 ```sh
-docker compose exec library lazar-library index --rebuild
+docker compose exec library minerva index --rebuild
 ```
 
 Then ask an agent to search for a note you know.
@@ -80,7 +80,7 @@ This is for a mistake in the notes, on a server that still works. Everyone keeps
 
 ```sh
 docker compose stop library
-docker compose run --rm library lazar-library backup restore --replace --at 2026-01-31T09:00:00Z
+docker compose run --rm library minerva backup restore --replace --at 2026-01-31T09:00:00Z
 ```
 
 Then [finish the restore](#finish-a-restore). The library that stood there is moved aside in `/data`, under a name with `.before-restore-` in it. Delete it once you are sure.
@@ -91,7 +91,7 @@ Then `backup restore` finds the new, empty library. The old backup is still in t
 
 ```sh
 docker compose stop library
-docker compose run --rm library lazar-library backup restore --replace --path lazar-library/replica-20260131T090000Z
+docker compose run --rm library minerva backup restore --replace --path lazar-library/replica-20260131T090000Z
 ```
 
 Then [finish the restore](#finish-a-restore).

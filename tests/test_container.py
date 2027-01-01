@@ -3,7 +3,7 @@
 The rules come from the company guide: nothing is served or backed up until someone has a token, an
 ordinary stop uploads what is left or says that it did not, a backup that fails never stops the
 server, and the Git token goes to one host only. The first three are about the order of events, so a
-stand-in for the `lazar-library` command writes down what it was asked and when it ended. Like the
+stand-in for the `minerva` command writes down what it was asked and when it ended. Like the
 real backup, it ends with 0 even when nothing was uploaded.
 """
 
@@ -121,7 +121,7 @@ def start(tmp_path: Path) -> Iterator[Start]:
 
 
 def _start(folder: Path, *, callers: str, storage: bool, backup: Backs, server: Works) -> Run:
-    command = folder / "lazar-library"
+    command = folder / "minerva"
     _ = command.write_text(STAND_IN)
     command.chmod(0o755)
     (folder / "wait-for-backup").symlink_to(DOCKER / "wait-for-backup.py")
@@ -193,7 +193,7 @@ def test_a_stop_without_a_last_upload_says_so_and_does_not_end_with_0(
 
 
 def test_the_wait_for_the_backup_ends_in_time_when_one_question_never_does(tmp_path: Path) -> None:
-    command = tmp_path / "lazar-library"
+    command = tmp_path / "minerva"
     _ = command.write_text("#!/bin/sh\nexec sleep 30\n")
     command.chmod(0o755)
     began = time.monotonic()

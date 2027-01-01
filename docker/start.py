@@ -2,7 +2,7 @@
 """The container's main program: the server, and the backup beside it.
 
 Both run in one container because some hosts, such as Railway, attach a disk to one service only.
-Options are passed on to `lazar-library serve`.
+Options are passed on to `minerva serve`.
 """
 
 import logging
@@ -14,8 +14,8 @@ import time
 
 from pydantic import BaseModel, ValidationError
 
-_LOG = logging.getLogger("lazar-library-server")
-COMMAND = "lazar-library"
+_LOG = logging.getLogger("minerva-server")
+COMMAND = "minerva"
 TICK_SECONDS = 0.2
 ASK_AGAIN_SECONDS = 2.0
 BACKUP_AGAIN_SECONDS = 10.0
@@ -70,8 +70,8 @@ def _wait_for_someone(stop: Stop) -> None:
         return
     _LOG.warning(
         "Nobody has a token yet, so nothing is served or backed up. To bring back a lost library, "
-        + "run `lazar-library backup restore` in this container first. Then add someone with "
-        + "`lazar-library access add NAME`. The server starts by itself."
+        + "run `minerva backup restore` in this container first. Then add someone with "
+        + "`minerva access add NAME`. The server starts by itself."
     )
     while not stop.asked:
         stop.wait(ASK_AGAIN_SECONDS)

@@ -100,7 +100,7 @@ class Caller(BaseModel):
 
 
 class Callers(BaseModel):
-    """What `lazar-library access list` prints."""
+    """What `minerva access list` prints."""
 
     callers: list[Caller]
 
@@ -193,10 +193,10 @@ def note(number: int, *, key: str | None = None) -> Note:
 def _seed(first: int, count: int) -> None:
     from returns.result import Failure
 
-    from lazar_library.library import Library
-    from lazar_library.saving import put_record
-    from lazar_library.store import write
-    from lazar_library.store_records import RecordInput
+    from minerva.library import Library
+    from minerva.saving import put_record
+    from minerva.store import write
+    from minerva.store_records import RecordInput
 
     library = Library()
     # Built once: the property makes a new model each time it is read.
@@ -225,9 +225,9 @@ def _seed(first: int, count: int) -> None:
 
 
 def _callers(prefix: str, count: int) -> None:
-    from lazar_library.library import Library
-    from lazar_library.serving.callers import CallerKind, add
-    from lazar_library.serving.server_file import beside
+    from minerva.library import Library
+    from minerva.serving.callers import CallerKind, add
+    from minerva.serving.server_file import beside
 
     library = Library()
     file = beside(Path(os.environ["LAZAR_LIBRARY_DATA_DIR"]), library.db_file)
@@ -240,9 +240,9 @@ def _callers(prefix: str, count: int) -> None:
 def _count() -> None:
     from sqlalchemy import func, select
 
-    from lazar_library.library import Library
-    from lazar_library.store_records_models import Record
-    from lazar_library.workspaces import SHARED
+    from minerva.library import Library
+    from minerva.store_records_models import Record
+    from minerva.workspaces import SHARED
 
     with Library().session(Path(os.environ["LAZAR_LIBRARY_DATA_DIR"])) as session:
         notes = (
@@ -328,9 +328,9 @@ def _sample(seconds: float, every: float) -> None:
 def _verify(data_dir: Path, packed: str) -> None:
     """A save counts as kept when the library reads the note, not deleted, at that version or
     later, and its version holds the title it was saved with."""
-    from lazar_library.library import Library
-    from lazar_library.store_records import get
-    from lazar_library.workspaces import SHARED
+    from minerva.library import Library
+    from minerva.store_records import get
+    from minerva.workspaces import SHARED
 
     lines = zlib.decompress(base64.b64decode(packed)).decode().splitlines()
     saves = [Saved.model_validate_json(line) for line in lines if line.strip()]
@@ -371,8 +371,8 @@ def _opens(data_dir: Path) -> bool:
     """Whether the library itself takes the file, its tables and version included."""
     from sqlalchemy.exc import DBAPIError
 
-    from lazar_library.library import Library
-    from lazar_library.store_errors import StoreUnavailable
+    from minerva.library import Library
+    from minerva.store_errors import StoreUnavailable
 
     try:
         with Library().session(data_dir):
@@ -384,9 +384,9 @@ def _opens(data_dir: Path) -> bool:
 def _lose(key: str) -> None:
     from returns.result import Failure
 
-    from lazar_library.library import Library
-    from lazar_library.store_records import delete
-    from lazar_library.workspaces import SHARED
+    from minerva.library import Library
+    from minerva.store_records import delete
+    from minerva.workspaces import SHARED
 
     with Library().session(Path(os.environ["LAZAR_LIBRARY_DATA_DIR"])) as session:
         done = delete(
@@ -424,10 +424,10 @@ def _save(key: str, title: str, *, hold: float = 0.0) -> None:
     open that long before it commits: other saves wait for the store's lock meanwhile."""
     from returns.result import Failure
 
-    from lazar_library.library import Library
-    from lazar_library.saving import put_record
-    from lazar_library.store import write
-    from lazar_library.store_records import RecordInput
+    from minerva.library import Library
+    from minerva.saving import put_record
+    from minerva.store import write
+    from minerva.store_records import RecordInput
 
     library = Library()
     made = note(0, key=key).arguments() | {"title": title}
@@ -464,9 +464,9 @@ def _hold(key: str, seconds: float) -> None:
 def _tidy(keys: list[str]) -> None:
     from returns.result import Failure
 
-    from lazar_library.library import Library
-    from lazar_library.store_records import delete, get
-    from lazar_library.workspaces import SHARED
+    from minerva.library import Library
+    from minerva.store_records import delete, get
+    from minerva.workspaces import SHARED
 
     deleted = 0
     with Library().session(Path(os.environ["LAZAR_LIBRARY_DATA_DIR"])) as session:
@@ -510,7 +510,7 @@ def _recover(data_dir: Path, mark: str) -> None:
 
 
 def _library_command() -> str:
-    command = shutil.which("lazar-library")
+    command = shutil.which("minerva")
     if command is None:
         raise SystemExit("the library's command is not installed here")
     return command
@@ -568,7 +568,7 @@ def _facts() -> None:
     print(
         json.dumps(
             {
-                "version": version("lazar-library"),
+                "version": version("minerva"),
                 "processors_seen": os.cpu_count(),
                 "processor_limit": None if quota in ("", "max") else int(quota) / int(period),
                 "memory_limit_bytes": int(memory) if memory.isdigit() else None,

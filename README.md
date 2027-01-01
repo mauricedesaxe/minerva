@@ -1,6 +1,10 @@
-# Lazar Library
+# Minerva
 
-Lazar Library is a very lightweight, very searchable data store for any content or information you want to keep. It is a command-line tool and Python package: add your notes, get them back and search through them.
+> The Minerva names below are available in the next release, 0.7.2. The 0.7.1 release still uses Lazar Library names.
+
+**Compatibility:** For at least one release, `lazar_library` imports, the `lazar-library` command and the `ghcr.io/mauricedesaxe/lazar-library` image remain available but are deprecated. Switch to `minerva`, `minerva` and `ghcr.io/mauricedesaxe/minerva`. The `LAZAR_LIBRARY_*` environment variables remain accepted; `MINERVA_*` takes precedence. Backup locations and prefixes stay unchanged.
+
+Minerva is a very lightweight, very searchable data store for any content or information you want to keep. It is a command-line tool and Python package: add your notes, get them back and search through them.
 
 You can search by word for free, with no account. With a Gemini and a TurboPuffer account, you can also search by meaning. People use it from a shell. Scripts and AI agents can too, because records go in as JSON and answers come out as JSON.
 
@@ -29,15 +33,15 @@ Prices are as of December 2026. `index` and a search by meaning send text to bot
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/minerva@v0.7.1
+uv tool install git+https://github.com/mauricedesaxe/minerva@v0.7.2
 mkdir -p ~/library
-export LAZAR_LIBRARY_DATA_DIR=~/library
+export MINERVA_DATA_DIR=~/library
 ```
 
 Save a note and find it by word, with no account:
 
 ```sh
-lazar-library put --request-key mint-tea-1 <<'JSON'
+minerva put --request-key mint-tea-1 <<'JSON'
 {
   "collection": "note",
   "key": "idea:mint-tea",
@@ -46,19 +50,19 @@ lazar-library put --request-key mint-tea-1 <<'JSON'
   "data": {"kind": "idea", "project": "teahouse", "status": "draft"}
 }
 JSON
-lazar-library search "mint teas" --mode local
+minerva search "mint teas" --mode local
 ```
 
 With both accounts, index it and find it by meaning:
 
 ```sh
-export LAZAR_LIBRARY_NAMESPACE=my-library
+export MINERVA_NAMESPACE=my-library
 export GEMINI_API_KEY=...
 export TURBOPUFFER_API_KEY=...
 export TURBOPUFFER_REGION=gcp-us-central1
 
-lazar-library index
-lazar-library search "herbal drinks in the evening"
+minerva index
+minerva search "herbal drinks in the evening"
 ```
 
 Give each store a namespace of its own. Rows are numbered from 1 in every store, so two stores in one namespace overwrite each other.
@@ -71,7 +75,7 @@ Each save carries a request key that you choose. If you never saw the reply, sen
 
 <img src="docs/figures/versions.svg" width="760" alt="Four saves of one note. The first makes version 1. The same request key again changes nothing. An edit that expects version 1 makes version 2 and keeps version 1. A later edit that still expects version 1 is refused with version_conflict, and version 2 stays.">
 
-Read an earlier version with `lazar-library get note idea:mint-tea --version 1`.
+Read an earlier version with `minerva get note idea:mint-tea --version 1`.
 
 ### Workspaces
 
@@ -157,16 +161,16 @@ The command reads its settings from environment variables. Each part needs only 
 
 | Variable | What it sets |
 | --- | --- |
-| `LAZAR_LIBRARY_DATA_DIR` | The folder that holds `library.sqlite3`. Every command needs it. |
-| `LAZAR_LIBRARY_NAMESPACE` | The prefix of this store's TurboPuffer namespaces. |
+| `MINERVA_DATA_DIR` | The folder that holds `library.sqlite3`. Every command needs it. |
+| `MINERVA_NAMESPACE` | The prefix of this store's TurboPuffer namespaces. |
 | `GEMINI_API_KEY` | Embeds text for search by meaning. |
 | `TURBOPUFFER_API_KEY`, `TURBOPUFFER_REGION` | The search index. |
 | `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The backup's storage. |
 | `S3_ENDPOINT` | The storage provider's address, with its path if it has one but without the bucket's name. Leave it out for AWS. |
 | `S3_PREFIX` | Where in the bucket the backup goes. `lazar-library` by default. |
 | `S3_PATH_STYLE` | `true` puts the bucket in the path on AWS. With an endpoint, it always is. |
-| `LAZAR_LIBRARY_BACKUP_DIR` | Where Litestream and its config live. By default `~/.local/state/lazar-library/backup`, or the same under `XDG_STATE_HOME`, and on macOS `~/Library/Application Support/lazar-library/backup`. |
-| `LAZAR_LIBRARY_BACKUP_LABEL` | The name of the macOS job. `lazar-library.backup` by default. |
+| `MINERVA_BACKUP_DIR` | Where Litestream and its config live. By default `~/.local/state/lazar-library/backup`, or the same under `XDG_STATE_HOME`, and on macOS `~/Library/Application Support/lazar-library/backup`. |
+| `MINERVA_BACKUP_LABEL` | The name of the macOS job. `lazar-library.backup` by default. |
 
 A second store on one computer needs a backup folder of its own and, on macOS, a label of its own.
 
@@ -175,10 +179,10 @@ A second store on one computer needs a backup folder of its own and, on macOS, a
 One computer keeps the file and serves it over [MCP](https://modelcontextprotocol.io). Every other computer, person and agent uses it from there.
 
 ```sh
-uv tool install "lazar-library[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.1"
-lazar-library access add ada
-lazar-library access add research-bot --agent
-lazar-library serve
+uv tool install "minerva[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.2"
+minerva access add ada
+minerva access add research-bot --agent
+minerva serve
 ```
 
 `access add` prints a token once. Only a hash of it is kept, so nobody can look it up later.
@@ -200,11 +204,11 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from lazar_library.cli import main
-from lazar_library.collections import Collection
-from lazar_library.git_files import GitHome, GitPaths, GitProject
-from lazar_library.library import Library
-from lazar_library.metadata import GitKind, NoteFields, NoteKinds
+from minerva.cli import main
+from minerva.collections import Collection
+from minerva.git_files import GitHome, GitPaths, GitProject
+from minerva.library import Library
+from minerva.metadata import GitKind, NoteFields, NoteKinds
 
 
 class Recipe(BaseModel):
@@ -253,7 +257,7 @@ Your tables can share the file, with migrations of your own. [Adding your own ta
 
 ## Back it up
 
-Your records exist only in that one file, so copy it somewhere else as you work. `lazar-library backup` keeps a copy in any storage that speaks S3, and restores it. [Litestream](https://litestream.io) does the copying: it uploads each change within a second or two, and you can go back to any moment of the last 14 days. The first run downloads the pinned Litestream release and checks its hash.
+Your records exist only in that one file, so copy it somewhere else as you work. `minerva backup` keeps a copy in any storage that speaks S3, and restores it. [Litestream](https://litestream.io) does the copying: it uploads each change within a second or two, and you can go back to any moment of the last 14 days. The first run downloads the pinned Litestream release and checks its hash.
 
 [Backing it up](docs/backup.md) shows how to name your storage, keep the backup running, try a restore, restore for real, and back up from your own program.
 
