@@ -1,4 +1,4 @@
-"""Check a record against its collection before it is written."""
+"""Check a record against its collection before it is written or deleted."""
 
 import re
 from collections.abc import Sequence
@@ -8,7 +8,14 @@ from returns.result import Failure, Result
 from sqlalchemy.orm import Session
 
 from lazar_library.collections import Collection
-from lazar_library.store_records import LOCAL, RecordFailure, RecordInput, put, workspace_problem
+from lazar_library.store_records import (
+    LOCAL,
+    RecordFailure,
+    RecordInput,
+    delete,
+    put,
+    workspace_problem,
+)
 from lazar_library.workspaces import SHARED
 
 
@@ -70,6 +77,45 @@ def put_record(
         request_value=value,
         caller=caller,
         workspace=workspace,
+    )
+
+
+def delete_record(
+    session: Session,
+    collection: str,
+    *,
+    key: str,
+    collections: Sequence[Collection],
+    request_key: str,
+    expected_version: int | None = None,
+    caller: str = LOCAL,
+    workspace: str = SHARED,
+) -> Result[dict[str, JsonValue], RecordFailure]:
+    """Delete a record as its collection allows: a guarded one only with the version it replaces.
+    The answer is the tombstone, which names `caller` in `saved_by`."""
+    definition = next((item for item in collections if item.name == collection), None)
+    if definition is None:
+        return Failure(
+            RecordFailure(
+                code="unknown_collection", message=f"There is no collection {collection!r}."
+            )
+        )
+    if definition.guarded and expected_version is None:
+        return Failure(
+            RecordFailure(
+                code="guarded", message="This collection needs the version the delete replaces."
+            )
+        )
+    if not request_key:
+        return Failure(RecordFailure(code="invalid_request", message="A request key is required."))
+    return delete(
+        session,
+        collection,
+        key=key,
+        request_key=request_key,
+        caller=caller,
+        workspace=workspace,
+        expected_version=expected_version,
     )
 
 

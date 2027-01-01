@@ -29,7 +29,7 @@ Prices are as of December 2026. `index` and a search by meaning send text to bot
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/minerva@v0.6.0
+uv tool install git+https://github.com/mauricedesaxe/minerva@v0.7.0
 mkdir -p ~/library
 export LAZAR_LIBRARY_DATA_DIR=~/library
 ```
@@ -116,6 +116,7 @@ A `local` search never uses that index, so everything it finds is `current`.
 | --- | --- |
 | `put --request-key KEY` | Saves the JSON record on stdin, in `shared` or `--workspace`. The same key and record again changes nothing. `--expected-version` refuses it if someone else edited first. |
 | `get COLLECTION KEY` | Reads a record, or an earlier one with `--version`. `--workspace` picks one of several. |
+| `delete COLLECTION KEY --request-key KEY` | Deletes a record in `shared` or `--workspace`. `get --version` still reads its versions. The same key again changes nothing. `--expected-version` refuses it if someone else edited first. |
 | `list COLLECTION` | Pages by key. Narrow with `--tag`, `--since`, `--until` and `--workspace`. |
 | `search QUERY` | Finds records and Git files. Narrow with `--project`, `--kind`, `--status`, `--tag`, `--author`, `--since`, `--until` and `--workspace`. `--mode` picks the search, as below. |
 | `index` | Sends what changed to the index. `--rebuild` sends every record again, as after a restore. `--workspace` narrows it. |
@@ -174,7 +175,7 @@ A second store on one computer needs a backup folder of its own and, on macOS, a
 One computer keeps the file and serves it over [MCP](https://modelcontextprotocol.io). Every other computer, person and agent uses it from there.
 
 ```sh
-uv tool install "lazar-library[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.6.0"
+uv tool install "lazar-library[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.0"
 lazar-library access add ada
 lazar-library access add research-bot --agent
 lazar-library serve
@@ -184,7 +185,7 @@ lazar-library serve
 
 The server listens at `http://127.0.0.1:8000/mcp`, which only this computer can reach.
 
-**Everyone with a token can read everything and save to every collection.** There are no permissions yet, so give a token only to someone who may see it all.
+**Everyone with a token can read everything, and save to and delete from every collection.** There are no permissions yet, so give a token only to someone who may see it all.
 
 **For a company**, [this guide](docs/company.md) goes from an empty server to a library the whole team uses. It has a container image, backups, adding and removing people, and a restore to practise.
 
@@ -238,7 +239,7 @@ if __name__ == "__main__":
 
 The `git` setting is optional. With it, a search also covers Markdown files committed to your Git repositories, here each file under `decisions`. The library never copies them into your store. A `local` search keeps [an index of their words](#three-ways-to-search) beside it.
 
-To use the library from your own code, open `LIBRARY.session(data_dir)`. Then use `saving.put_record`, `store_records.get`, `search.search`, `local_search.search_local` and `runs.index_all`. Every write runs inside `store.write(session)`. Save and delete notes through the library, or in a migration: a `local` search does not see an edit made to its tables any other way.
+To use the library from your own code, open `LIBRARY.session(data_dir)`. Then use `saving.put_record`, `saving.delete_record`, `store_records.get`, `search.search`, `local_search.search_local` and `runs.index_all`. Every write runs inside `store.write(session)`. Save and delete notes through the library, or in a migration: a `local` search does not see an edit made to its tables any other way.
 
 ### Require a project, status and date
 
@@ -267,7 +268,7 @@ GitHub Actions runs the same script and a secret scan on every push and pull req
 
 It also builds the container image and runs the commands of the [company guide](docs/company.md) with it. That check runs on an Intel or AMD processor. To do it on your computer, with Docker, build the image under the name in the guide's `compose.yaml` and run `tools/follow_guide.py`.
 
-A tag such as `v0.6.0` runs the same check, then builds the image for ARM too and publishes both. The package is public. After each release, check that anyone can pull it, with an empty folder in place of your own Docker sign-in: `docker --config "$(mktemp -d)" pull` and the image with its new version.
+A tag such as `v0.7.0` runs the same check, then builds the image for ARM too and publishes both. The package is public. After each release, check that anyone can pull it, with an empty folder in place of your own Docker sign-in: `docker --config "$(mktemp -d)" pull` and the image with its new version.
 
 ## License
 

@@ -28,6 +28,15 @@ def parser() -> argparse.ArgumentParser:
     _ = read.add_argument("--version", help="an earlier version")
     _ = read.add_argument("--workspace", help="by default whichever one holds the key")
 
+    removing = verb("delete", "delete one record; its versions are kept")
+    _ = removing.add_argument("collection")
+    _ = removing.add_argument("key")
+    _ = removing.add_argument(
+        "--request-key", required=True, help="a repeat with the same key changes nothing"
+    )
+    _ = removing.add_argument("--expected-version", help="the version you read")
+    _ = removing.add_argument("--workspace", help="where it lives; shared by default")
+
     listing = verb("list", "page through a collection by key")
     _ = listing.add_argument("collection")
     _ = listing.add_argument("--tag", action="append", help="repeat it to need every tag")

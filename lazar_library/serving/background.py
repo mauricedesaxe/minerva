@@ -73,7 +73,7 @@ class Background:
         self._settle_seconds: float = settle_seconds
         self._next_fetch: float = 0.0
         self.woken: threading.Event = threading.Event()
-        """Set after a save, so its note is indexed soon."""
+        """Set after a save or a delete, so the index follows it soon."""
         self._stopping: threading.Event = threading.Event()
         self.last_run: LastRun | None = None
 

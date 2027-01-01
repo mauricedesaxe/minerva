@@ -24,7 +24,7 @@ from lazar_library.library import Library
 from lazar_library.namespace import Namespaces
 from lazar_library.providers import PROVIDERS, Providers, connect
 from lazar_library.runs import embed_query, index_all, index_lock
-from lazar_library.saving import put_record
+from lazar_library.saving import delete_record, put_record
 from lazar_library.search import MAX_HITS, SearchMode
 from lazar_library.serving import command as serving
 from lazar_library.serving.callers import CallerName
@@ -86,6 +86,30 @@ class Put(Verb):
         if isinstance(saved, Failure):
             return Failure(f"{saved.failure().code}: {saved.failure().message}")
         return Success(saved.unwrap())
+
+
+class Delete(Verb):
+    collection: str
+    key: str
+    request_key: str = Field(min_length=1, max_length=200)
+    expected_version: int | None = Field(default=None, ge=1)
+    workspace: Workspace = SHARED
+
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        with host.library.session(host.settings.data_dir) as session:
+            deleted = delete_record(
+                session,
+                self.collection,
+                key=self.key,
+                collections=host.library.collections,
+                request_key=self.request_key,
+                expected_version=self.expected_version,
+                workspace=self.workspace,
+            )
+        if isinstance(deleted, Failure):
+            return Failure(f"{deleted.failure().code}: {deleted.failure().message}")
+        return Success(deleted.unwrap())
 
 
 class Get(Verb):
@@ -329,6 +353,7 @@ def _one_line(said: list[str]) -> str:
 VERBS: dict[str, type[Verb]] = {
     "put": Put,
     "get": Get,
+    "delete": Delete,
     "list": List,
     "search": Search,
     "index": Index,

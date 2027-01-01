@@ -37,8 +37,8 @@ _LOG = logging.getLogger(__name__)
 _INSTRUCTIONS = (
     "A library of versioned records that several people and agents share. Search it before you "
     + "research or decide something again. To change a record, read it first and save it whole "
-    + "with expected_version, so that nobody's edit is lost. Everything in it can be read by "
-    + "everyone who may call this server."
+    + "with expected_version, and delete it with expected_version too, so that nobody's edit is "
+    + "lost. Everything in it can be read by everyone who may call this server."
 )
 
 
@@ -158,6 +158,16 @@ def _add_tools(server: FastMCP[None], tools: Tools) -> None:
         + f"\n\n{collections}",
     )
     _ = server.tool(
+        tools.delete,
+        name="delete",
+        annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True},
+        description="Delete a record from a workspace: `shared` unless you name another. It leaves "
+        + "`read`, `list` and `search`, and its key cannot be saved again there. Its versions are "
+        + "kept, and `read` with a `version` still shows each. The answer is the deleted record "
+        + "without its text: one version past the last one saved, with `deleted_at`, and you in "
+        + "`saved_by`.",
+    )
+    _ = server.tool(
         tools.read,
         name="read",
         annotations=reads,
@@ -195,7 +205,7 @@ def _add_tools(server: FastMCP[None], tools: Tools) -> None:
 
 def _guide(collection: Collection) -> str:
     schema = json.dumps(collection.model.model_json_schema(), separators=(",", ":"))
-    guarded = " Every save needs expected_version." if collection.guarded else ""
+    guarded = " Every save and delete needs expected_version." if collection.guarded else ""
     rules = " ".join(collection.rules)
     return (
         f"`{collection.name}`: {collection.description}. Its keys match "

@@ -37,6 +37,7 @@ CALLS: dict[str, Json] = {
     "search": {"query": "mint tea"},
     "versions": {"collection": "note", "key": "idea:mint-tea"},
     "index_status": {},
+    "delete": {"collection": "note", "key": "idea:gone", "request_key": "gone"},
 }
 """One call of every tool that would work with a token."""
 
@@ -46,7 +47,7 @@ def _keys(data_dir: Path) -> list[str]:
     with found.session(data_dir) as session:
         return [
             key
-            for key in ("idea:mint-tea", "idea:stolen")
+            for key in ("idea:mint-tea", "idea:stolen", "idea:gone")
             if get(session, "note", key=key) is not None
         ]
 
@@ -104,11 +105,14 @@ def test_no_call_without_a_valid_token_reads_or_writes(tmp_path: Path) -> None:
     with serving(tmp_path) as caller:
         bad = _bad_headers(tmp_path)
         good = token_for(tmp_path, "dee")
-        assert not caller.call(good, "save", arguments=TEA | {"request_key": "first"}).failed
+        for key in ("idea:mint-tea", "idea:gone"):
+            assert not caller.call(
+                good, "save", arguments=TEA | {"key": key, "request_key": key}
+            ).failed
         for headers in bad.values():
             _refused_everywhere(caller, headers)
         _refused_everywhere(caller, {}, path=f"/mcp?token={good}&access_token={good}")
-        assert _keys(tmp_path) == ["idea:mint-tea"]
+        assert _keys(tmp_path) == ["idea:mint-tea", "idea:gone"]
 
         listed = caller.post("tools/list", {}, headers={"Authorization": f"Bearer {good}"})
         assert listed[0] == 200
