@@ -29,7 +29,7 @@ Prices are as of December 2026. `index` and a search by meaning send text to bot
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/minerva@v0.7.0
+uv tool install git+https://github.com/mauricedesaxe/minerva@v0.7.1
 mkdir -p ~/library
 export LAZAR_LIBRARY_DATA_DIR=~/library
 ```
@@ -95,7 +95,7 @@ Embeddings of records are kept in your SQLite file. Those of Git files are kept 
 
 The index only suggests. The library merges its suggestions with whatever has not been indexed yet, then checks each result against your file and your repositories. So an edited note comes back as it is now, never as it was when it was indexed.
 
-In `semantic` and `keyword` searches, a section of a Git file is a project's own settled text, so it comes before a note that matches about as well. A search ranks the same whatever number of results you ask for, up to 50: ten results are the first ten of fifty.
+In `semantic` and `keyword` searches, a section of a Git file is a project's own settled text, so it comes before a note that matches about as well. When you select workspaces, only Git projects assigned to one of them get this boost. A search ranks the same whatever number of results you ask for, up to 50: ten results are the first ten of fifty.
 
 <img src="docs/figures/answer.svg" width="760" alt="A keyword search for mint tea. Two ranked lists are merged: what the index matched by word, and what is not indexed yet, matched by word on your computer. The semantic mode adds a third list, by meaning. Each result is then checked in the store and in Git. Mint tea comes back as version 3 and is marked stale, Mint syrup is marked pending, and a section of decisions/water.md is current. A waiting note whose words did not match is named.">
 
@@ -175,7 +175,7 @@ A second store on one computer needs a backup folder of its own and, on macOS, a
 One computer keeps the file and serves it over [MCP](https://modelcontextprotocol.io). Every other computer, person and agent uses it from there.
 
 ```sh
-uv tool install "lazar-library[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.0"
+uv tool install "lazar-library[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.1"
 lazar-library access add ada
 lazar-library access add research-bot --agent
 lazar-library serve
