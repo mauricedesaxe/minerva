@@ -8,23 +8,21 @@ words. What matches neither way is counted and named, so nothing goes missing un
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Collection as Group
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import partial
+from itertools import chain, islice
 
 from returns.result import Failure, Result, Success
 from sqlalchemy import Integer, Select, select
 from sqlalchemy.orm import Session
 from turbopuffer import NotFoundError, TurbopufferError
-from turbopuffer.types.namespace_multi_query_params import Query
-from turbopuffer.types.namespace_multi_query_response import NamespaceMultiQueryResponse
 from turbopuffer.types.row import Row
 
 from lazar_library.chunks import sections
 from lazar_library.dates import effective_at
 from lazar_library.documents import DocId
-from lazar_library.filters import Scope, SearchFilters, accepts, index_filter, scope
+from lazar_library.filters import Scope, SearchFilters, accepts, scope
 from lazar_library.git_files import GitHome
 from lazar_library.git_index import GIT_COLLECTION, GIT_ID, GitPointer, GitRow, git_row
 from lazar_library.git_search import (
@@ -38,6 +36,7 @@ from lazar_library.git_search import (
     view_git,
 )
 from lazar_library.index import pending_records
+from lazar_library.index_ranking import ask_each, by_distance, by_keyword, query
 from lazar_library.metadata import NOTE_KINDS, PROJECT_TAG, GitKind, NoteKinds
 from lazar_library.namespace import ContentNamespace, Kind, Namespaces
 from lazar_library.ranking import fuse, lift, shared_words, without_filler
@@ -54,8 +53,6 @@ _ROWS_PER_LIST = MAX_HITS * _CANDIDATES_PER_HIT
 """Every search asks each list for the rows the largest one needs. Asking for fewer cut a list
 short where one file's sections filled it, so the same question ranked differently for five hits
 than for thirty, and the first five hits were not the first five of thirty."""
-_PARALLEL_QUERIES = 8
-"""Namespaces asked at once. A search asks one per workspace and per Git project it may read."""
 
 
 class SearchMode(StrEnum):
@@ -156,9 +153,10 @@ type HitKey = int | GitFileKey
 
 @dataclass
 class _Found:
-    """The index's rows, by what they belong to, in each leg's order."""
+    """The index's candidates pooled by search signal, and the pointers picked from them."""
 
-    legs: list[list[HitKey]] = field(default_factory=list["list[HitKey]"])
+    vectors: list[Row] = field(default_factory=list[Row])
+    keywords: list[Sequence[Row]] = field(default_factory=list["Sequence[Row]"])
     chunks: dict[int, int] = field(default_factory=dict[int, int])
     """The best chunk of each record the vector leg found."""
     git: dict[GitFileKey, list[GitRow]] = field(default_factory=dict["GitFileKey", list[GitRow]])
@@ -179,7 +177,8 @@ def search(
     It asks the namespace of each workspace and Git project the filters let it read, all at once,
     and ranks their rows together. Filler words match nothing, except in a keyword search that holds
     no other word. With a vector, such a query is ranked by meaning alone. A Git file is a project's
-    own settled text, so it is lifted above notes that match about as well.
+    own settled text, so it is lifted above notes that match about as well, except for a project
+    available to every workspace when particular workspaces were asked for.
     """
     wanted = scope(SearchFilters() if filters is None else filters, catalog.kinds)
     refused = refusal(session, catalog, filters=wanted.filters)
@@ -196,10 +195,11 @@ def search(
     if too_long is not None:
         return Failure(SearchFailure(SearchProblem.INDEX_UNCONFIGURED, too_long))
     readable = [namespaces.child(kind, name) for kind, name in children]
+    width = max(top_k * _CANDIDATES_PER_HIT, _ROWS_PER_LIST)
     asked = _ask(
         readable,
         words=words,
-        width=max(top_k * _CANDIDATES_PER_HIT, _ROWS_PER_LIST),
+        width=width,
         vector=vector,
         wanted=wanted,
     ).lash(partial(_built_elsewhere, namespaces))
@@ -217,6 +217,7 @@ def search(
             words=words,
             wanted=wanted,
             top_k=top_k,
+            width=width,
             mode=SearchMode.KEYWORD if vector is None else SearchMode.SEMANTIC,
         )
     )
@@ -268,9 +269,6 @@ def _unknown_workspace(session: Session, catalog: Catalog, *, filters: SearchFil
     return None
 
 
-type _Asked = NamespaceMultiQueryResponse | NotFoundError | TurbopufferError
-
-
 def _ask(
     namespaces: Sequence[ContentNamespace],
     *,
@@ -286,8 +284,8 @@ def _ask(
         ranks.append(("vector", "ANN", vector))
     if words:
         ranks.append(("content", "BM25", words))
-    queries = [_query(rank, width=width, wanted=wanted) for rank in ranks]
-    answers = _ask_each(namespaces, queries=queries)
+    queries = [query(rank, width=width, wanted=wanted) for rank in ranks]
+    answers = ask_each(namespaces, queries=queries)
     found = _Found()
     for response in answers:
         if isinstance(response, NotFoundError):
@@ -305,7 +303,10 @@ def _ask(
                 )
             )
         for (attribute, *_), result in zip(ranks, response.results, strict=True):
-            _collect(found, result.rows or [], by_vector=attribute == "vector")
+            if attribute == "vector":
+                found.vectors.extend(result.rows or [])
+            elif result.rows:
+                found.keywords.append(result.rows)
     if all(isinstance(response, NotFoundError) for response in answers):
         return Failure(
             SearchFailure(
@@ -313,6 +314,10 @@ def _ask(
                 "The search index does not exist yet. Index the store first.",
             )
         )
+    ordered = by_distance(found.vectors)
+    if isinstance(ordered, Failure):
+        return Failure(SearchFailure(SearchProblem.BAD_RESPONSE, ordered.failure()))
+    found.vectors = ordered.unwrap()
     return Success(found)
 
 
@@ -332,32 +337,13 @@ def _built_elsewhere(
     return Success(_Found()) if built else Failure(failure)
 
 
-def _ask_each(namespaces: Sequence[ContentNamespace], *, queries: list[Query]) -> list[_Asked]:
-    """Each namespace's answer or failure, in their order."""
-
-    def ask(namespace: ContentNamespace) -> _Asked:
-        try:
-            return namespace.multi_query(queries=queries)
-        except (NotFoundError, TurbopufferError) as error:
-            return error
-
-    with ThreadPoolExecutor(max_workers=_PARALLEL_QUERIES) as pool:
-        return list(pool.map(ask, namespaces))
+def _record_number(row: Row) -> int | None:
+    parent = str((row.model_extra or {}).get("parent") or row.id)
+    number = parent.removeprefix(_RECORD_ID)
+    return int(number) if parent.startswith(_RECORD_ID) and number.isdigit() else None
 
 
-def _query(rank: object, *, width: int, wanted: Scope) -> Query:
-    """`exclude_attributes`, because TurboPuffer refuses to include a name no row has carried yet,
-    as before the first Git row."""
-    query: Query = {
-        "rank_by": rank,
-        "top_k": width,
-        "exclude_attributes": ["vector", "content"],
-        "filters": index_filter(wanted),
-    }
-    return query
-
-
-def _collect(found: _Found, rows: Sequence[Row], *, by_vector: bool) -> None:
+def _collect(found: _Found, rows: Sequence[Row], *, by_vector: bool) -> list[HitKey]:
     leg: list[HitKey] = []
     for row in rows:
         if str(row.id).startswith(GIT_ID):
@@ -367,15 +353,13 @@ def _collect(found: _Found, rows: Sequence[Row], *, by_vector: bool) -> None:
                 found.git.setdefault(key, []).append(parsed)
                 leg.append(key)
             continue
-        attributes = row.model_extra or {}
-        parent = str(attributes.get("parent") or row.id)
-        number = parent.removeprefix(_RECORD_ID)
-        if parent.startswith(_RECORD_ID) and number.isdigit():
-            chunk = attributes.get("chunk")
+        number = _record_number(row)
+        if number is not None:
+            chunk = (row.model_extra or {}).get("chunk")
             if by_vector:
-                _ = found.chunks.setdefault(int(number), chunk if isinstance(chunk, int) else 0)
-            leg.append(int(number))
-    found.legs.append(leg)
+                _ = found.chunks.setdefault(number, chunk if isinstance(chunk, int) else 0)
+            leg.append(number)
+    return leg
 
 
 def _answer(
@@ -387,6 +371,7 @@ def _answer(
     words: str,
     wanted: Scope,
     top_k: int,
+    width: int,
     mode: SearchMode,
 ) -> Answer:
     waiting = accepted(session, pending_records(catalog.searchable), wanted=wanted)
@@ -397,8 +382,12 @@ def _answer(
     }
     files = by_words(view, words)
     local: list[tuple[HitKey, int]] = [*by_text.items(), *files]
-    legs = [*found.legs, [key for key, _ in sorted(local, key=lambda item: item[1], reverse=True)]]
-    named = {key for leg in legs for key in leg if isinstance(key, int)}
+    named = {key for key, _ in local if isinstance(key, int)}
+    named.update(
+        number
+        for row in chain(found.vectors, *found.keywords)
+        if (number := _record_number(row)) is not None
+    )
     records = accepted(
         session,
         select(Record).where(
@@ -406,16 +395,30 @@ def _answer(
         ),
         wanted=wanted,
     )
-    # A row the store refuses, such as one of a note moved out of the asked workspaces, leaves
-    # every leg before fusion, so it never lowers the rank of a row below it.
+
+    def readable(rows: Iterable[Row]) -> list[Row]:
+        return [row for row in rows if (number := _record_number(row)) is None or number in records]
+
+    vectors = readable(found.vectors)[:width]
+    keywords = list(islice(by_keyword((readable(run) for run in found.keywords), words), width))
     fused = fuse(
-        [[key for key in leg if not isinstance(key, int) or key in records] for leg in legs]
+        [
+            _collect(found, vectors, by_vector=True),
+            _collect(found, keywords, by_vector=False),
+            [key for key, _ in sorted(local, key=lambda item: item[1], reverse=True)],
+        ]
     )
-    # The lift is weighed by the ways the index ranked, by meaning and by words, not by the
-    # namespaces asked: each namespace adds legs, and a workspace that matched nothing would
-    # otherwise raise every Git file over the notes it passed.
     ranked_by = int(mode is SearchMode.SEMANTIC) + int(bool(words))
-    scores = lift(fused, lambda key: isinstance(key, GitFileKey), lists=ranked_by)
+    lifted_projects = {
+        project.name
+        for project in asked_projects(catalog.git, wanted)
+        if wanted.filters.workspaces is None or project.workspaces
+    }
+    scores = lift(
+        fused,
+        lambda key: isinstance(key, GitFileKey) and key.repo in lifted_projects,
+        lists=ranked_by,
+    )
     hits: list[RecordHit | GitHit] = [
         *_record_hits(session, catalog, records=records, scores=scores, chunks=found.chunks),
         *_git_hits(view, found.git, scores=scores, words=words),
@@ -494,7 +497,9 @@ def _record_hits(
     names = sections(
         session, [(DocId(f"{_RECORD_ID}{number}"), chunk) for number, chunk in chunks.items()]
     )
-    for number in without_repeats(catalog, records, scores=scores):
+    for number in without_repeats(
+        catalog, {key: row for key, row in records.items() if key in scores}, scores=scores
+    ):
         row = records[number]
         state = _state(row)
         section = names.get((DocId(f"{_RECORD_ID}{number}"), chunks.get(number, -1)))

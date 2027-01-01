@@ -122,6 +122,7 @@ class MemoryNamespace(FakeNamespace):
     def _ranked(self, query: Query) -> list[Row]:
         filters = _PARTS.validate_python([query.get("filters")])[0]
         rows = [row for row in self.rows.values() if holds(row, filters)]
+        distances: dict[str, float] = {}
         match _PARTS.validate_python([query.get("rank_by")])[0]:
             case ("id", "asc"):
                 rows.sort(key=lambda row: str(row["id"]))
@@ -130,12 +131,19 @@ class MemoryNamespace(FakeNamespace):
                 rows.sort(key=lambda row: _shared(row, text), reverse=True)
             case ("vector", "ANN", vector):
                 near = _VECTOR.validate_python(vector)
-                rows.sort(key=lambda row: _distance(_VECTOR.validate_python(row["vector"]), near))
+                distances = {
+                    str(row["id"]): _distance(_VECTOR.validate_python(row["vector"]), near)
+                    for row in rows
+                }
+                rows.sort(key=lambda row: distances[str(row["id"])])
             case other:
                 raise TurbopufferError(f"HTTP 400: cannot rank by {other}")
         dropped = set(_TAGS.validate_python(query.get("exclude_attributes") or []))
         return [
-            Row.model_validate({name: value for name, value in row.items() if name not in dropped})
+            Row.model_validate(
+                {name: value for name, value in row.items() if name not in dropped}
+                | ({"$dist": distances[str(row["id"])]} if distances else {})
+            )
             for row in rows[: query.get("top_k")]
         ]
 
