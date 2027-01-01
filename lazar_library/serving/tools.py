@@ -22,7 +22,7 @@ from lazar_library.git_files import open_checkout
 from lazar_library.library import Library
 from lazar_library.namespace import Namespaces
 from lazar_library.runs import embed_query, pending_count
-from lazar_library.saving import put_record
+from lazar_library.saving import delete_record, put_record
 from lazar_library.search import MAX_HITS, SearchMode, SearchProblem
 from lazar_library.serving.background import Background
 from lazar_library.serving.clones import Clones
@@ -47,6 +47,15 @@ _LOG = logging.getLogger(__name__)
 Key = Annotated[str, Field(min_length=1, description="The record's key in its collection.")]
 CollectionName = Annotated[str, Field(min_length=1, description="Such as `note`.")]
 Tag = Annotated[str, Field(min_length=1, max_length=200)]
+RequestKey = Annotated[
+    str,
+    Field(
+        min_length=1,
+        max_length=200,
+        description="Your own name for this one write. After a lost reply, repeat the same write "
+        + "with the same key, and it is never made twice.",
+    ),
+]
 Since = Annotated[date | None, Field(description="From this day on.")]
 Until = Annotated[date | None, Field(description="Up to the day before this one.")]
 InWorkspace = Annotated[
@@ -103,15 +112,7 @@ class Tools:
         title: str,
         text: str,
         data: dict[str, JsonValue],
-        request_key: Annotated[
-            str,
-            Field(
-                min_length=1,
-                max_length=200,
-                description="Your own name for this one save. After a lost reply, repeat the same "
-                + "save with the same key, and it is never made twice.",
-            ),
-        ],
+        request_key: RequestKey,
         expected_version: Annotated[
             int | None,
             Field(ge=0, description="The version this replaces, or 0 for a new record."),
@@ -181,6 +182,39 @@ class Tools:
         if isinstance(saved, Failure):
             raise ToolError(f"{saved.failure().code}: {saved.failure().message}")
         return saved.unwrap()
+
+    async def delete(
+        self,
+        *,
+        collection: CollectionName,
+        key: Key,
+        request_key: RequestKey,
+        expected_version: Annotated[
+            int | None, Field(ge=1, description="The version you read, so a newer edit is kept.")
+        ] = None,
+        workspace: Annotated[Workspace, Field(description="Where the record lives.")] = SHARED,
+    ) -> dict[str, JsonValue]:
+        with _call() as caller:
+
+            def remove() -> dict[str, JsonValue]:
+                with self.library.session(self.data_dir) as session:
+                    deleted = delete_record(
+                        session,
+                        collection,
+                        key=key,
+                        collections=self.library.collections,
+                        request_key=request_key,
+                        expected_version=expected_version,
+                        caller=caller,
+                        workspace=workspace,
+                    )
+                if isinstance(deleted, Failure):
+                    raise ToolError(f"{deleted.failure().code}: {deleted.failure().message}")
+                return deleted.unwrap()
+
+            tombstone = await self.queue.run(remove)
+        self.background.woken.set()
+        return _without_text(tombstone)
 
     def read(
         self,

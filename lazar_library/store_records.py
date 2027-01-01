@@ -453,10 +453,18 @@ def delete(
     request_key: str,
     caller: str = LOCAL,
     workspace: str = SHARED,
+    expected_version: int | None = None,
 ) -> Result[dict[str, JsonValue], RecordFailure]:
-    digest = receipt_digest(
-        {"operation": "delete", "collection": collection, "key": key}, workspace=workspace
-    )
+    """Delete a record in a workspace. Its row stays as a tombstone, one version past the last one
+    saved, which is kept. A repeated request is answered from its receipt."""
+    refused = workspace_problem(workspace)
+    if refused is not None:
+        return Failure(refused)
+    args: dict[str, object] = {"operation": "delete", "collection": collection, "key": key}
+    # Only when given, so a retry of a delete made before deletes took a version still matches.
+    if expected_version is not None:
+        args["expected_version"] = expected_version
+    digest = receipt_digest(args, workspace=workspace)
     with write(session):
         request = session.get(StoreRequest, (caller, request_key))
         if request is not None:
@@ -470,6 +478,10 @@ def delete(
         row = record_row(session, collection, key=key, workspace=workspace)
         if row is None or row.deleted_at is not None:
             return Failure(RecordFailure(code="missing", message="The record does not exist."))
+        if expected_version is not None and row.version != expected_version:
+            return Failure(
+                RecordFailure(code="version_conflict", message="The record version has changed.")
+            )
         session.add(
             RecordVersion(
                 record_id=row.id,

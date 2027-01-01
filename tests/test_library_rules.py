@@ -1,7 +1,8 @@
 """The library's rules, checked over every case up to a stated bound on the real code.
 
 Each comes from the library plan: one date for a listing and a search, no note that goes
-missing unsaid, receipts that give back what was saved, and a Git index that mirrors Git.
+missing unsaid, receipts that give back what was saved, and a Git index that mirrors Git. The
+delete tool's goal adds one: a delete keeps every version, and its request key answers the same.
 """
 
 import itertools
@@ -9,6 +10,7 @@ from collections import Counter
 from collections.abc import Iterator
 from datetime import date, datetime
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -21,11 +23,21 @@ from lazar_library.filters import SearchFilters
 from lazar_library.gemini import GeminiClient
 from lazar_library.git_index import index_git
 from lazar_library.index import index_records
+from lazar_library.library import Library
+from lazar_library.saving import delete_record
 from lazar_library.search import RecordHit, search
 from lazar_library.store import open_session, write
-from lazar_library.store_records import RecordInput, delete, list_records, put
-from lazar_library.store_records_models import Record
+from lazar_library.store_records import (
+    RecordInput,
+    delete,
+    get,
+    list_records,
+    put,
+    versions,
+)
+from lazar_library.store_records_models import Record, RecordVersion, StoreRequest
 from lazar_library.vectors import SearchIndex
+from lazar_library.workspaces import SHARED
 from tests.fakes import LIBRARY_NAMESPACE, FakeGemini
 from tests.git_repository import PROJECT, Repository
 from tests.host import CATALOG, SEARCHABLE
@@ -235,6 +247,96 @@ def test_every_receipt_gives_back_what_its_write_saved(session: Session) -> None
                 assert put(session, again, request_key=f"{key}@{position}").unwrap() == removed
                 count += 1
     assert count > 200
+
+
+_NOTES = Library().collections
+_DELETE_STEPS = ("save", "delete", "delete the version read", "delete an older version", "repeat")
+
+
+def _held(session: Session, key: str) -> tuple[object, ...]:
+    """Everything the store holds for one key: its row, its versions and its receipts."""
+    row = session.query(Record).filter_by(key=key).one_or_none()
+    if row is None:
+        return ()
+    kept = session.query(RecordVersion).filter_by(record_id=row.id)
+    receipts = session.query(StoreRequest).filter_by(record_id=row.id)
+    return (
+        (row.version, row.text, row.deleted_at, row.saved_by, row.updated_at),
+        sorted((saved.version, saved.snapshot) for saved in kept),
+        sorted((receipt.request_key, receipt.outcome) for receipt in receipts),
+    )
+
+
+def test_a_delete_keeps_every_version_and_its_request_key_answers_the_same(
+    session: Session,
+) -> None:
+    """Rule, from the delete tool's goal: a delete removes a record only when it names no version
+    or the one it replaces, keeps every version before it and a tombstone one past them, and a
+    delete repeated with its request key answers as it first did and changes nothing."""
+    seen = Counter[str]()
+    for number, steps in enumerate(itertools.product(_DELETE_STEPS, repeat=4)):
+        key, texts, gone = f"research:{number}", list[str](), False
+        remove = partial(delete_record, session, "note", key=key, collections=_NOTES, caller="ada")
+        deleted: list[tuple[str, int | None, dict[str, JsonValue]]] = []
+        for position, step in enumerate(steps):
+            request_key, version = f"{key}@{position}", len(texts) + gone
+
+            if step == "save":
+                value = RecordInput(
+                    collection="note", key=key, title="", text=f"{step} {position}", data={}
+                )
+                saved = put(session, value, request_key=request_key)
+                assert isinstance(saved, Failure) == gone, steps
+                texts += [] if gone else [value.text]
+                seen["refused a save" if gone else "saved"] += 1
+            elif step == "repeat":
+                before = _held(session, key)
+                for request, expected, answer in deleted:
+                    assert (
+                        remove(request_key=request, expected_version=expected).unwrap() == answer
+                    ), steps
+                    other = remove(request_key=request, expected_version=(expected or version) + 1)
+                    assert other.failure().code == "request_conflict", steps
+                    seen["repeated"] += 1
+                assert _held(session, key) == before, steps
+            else:
+                expected = {"delete": None, "delete the version read": version}.get(
+                    step, version - 1
+                )
+                done = remove(request_key=request_key, expected_version=expected)
+                if not texts or gone:
+                    assert done.failure().code == "missing", steps
+                    seen["missing"] += 1
+                elif expected not in (None, version):
+                    assert done.failure().code == "version_conflict", steps
+                    seen["version_conflict"] += 1
+                else:
+                    tombstone = done.unwrap()
+                    assert (tombstone["version"], tombstone["text"]) == (version + 1, texts[-1])
+                    assert (tombstone["saved_by"], tombstone["deleted_at"] is None) == (
+                        "ada",
+                        False,
+                    )
+                    deleted.append((request_key, expected, tombstone))
+                    gone = True
+                    seen[step] += 1
+            now = len(texts) + gone
+            assert (get(session, "note", key=key, workspace=SHARED) is None) == (gone or not texts)
+            kept = versions(session, "note", key=key, workspace=SHARED)[0]
+            assert kept == list(range(now, 0, -1)), steps
+            for one, text in enumerate(texts, start=1):
+                found = get(session, "note", key=key, version=one, workspace=SHARED)
+                assert found is not None
+                assert found["text"] == text, steps
+    assert set(seen) == {
+        "saved",
+        "refused a save",
+        "missing",
+        "version_conflict",
+        "delete",
+        "delete the version read",
+        "repeated",
+    }, seen
 
 
 _SHORT = "# Ink\n\nInk is scarce."

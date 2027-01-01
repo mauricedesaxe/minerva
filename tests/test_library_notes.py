@@ -17,7 +17,7 @@ from lazar_library.filters import SearchFilters
 from lazar_library.library import Library
 from lazar_library.local_search import search_local
 from lazar_library.metadata import NOTE_FIELDS, NoteFields, NoteKinds
-from lazar_library.saving import put_record
+from lazar_library.saving import delete_record, put_record
 from lazar_library.search import Answer, SearchFailure
 from lazar_library.store import open_session
 from lazar_library.store_records import RecordInput, get
@@ -165,6 +165,19 @@ def test_a_guarded_collection_needs_the_version_a_write_replaces(session: Sessio
     assert refused.failure().code == "guarded"
     saved = put_record(session, value, collections=guarded, request_key="new", expected_version=0)
     assert saved.unwrap()["version"] == 1
+    blind = delete_record(
+        session, "reminder", key="kettle", collections=guarded, request_key="blind delete"
+    )
+    assert blind.failure().code == "guarded"
+    gone = delete_record(
+        session,
+        "reminder",
+        key="kettle",
+        collections=guarded,
+        request_key="gone",
+        expected_version=1,
+    )
+    assert gone.unwrap()["version"] == 2
 
 
 TEAHOUSE = Library(

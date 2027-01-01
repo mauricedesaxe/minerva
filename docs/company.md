@@ -6,7 +6,7 @@ You need a server with [Docker](https://docs.docker.com/engine/install/) and its
 
 ## Know the limits
 
-- **Everyone with a token reads everything**, and can save to every collection. There are no permissions. A group with private notes, such as HR, [runs a server of its own](#a-group-with-private-notes).
+- **Everyone with a token reads everything**, and can save to and delete from every collection. There are no permissions. A group with private notes, such as HR, [runs a server of its own](#a-group-with-private-notes).
 - **If the disk is lost, the last few seconds of saves can be lost with it.** The backup uploads each save a second or two after it is made. A restart on the same disk loses nothing. An ordinary stop also uploads what is left, if the storage answers. Only [looking in the backup](company-restore.md#lose-the-server-and-bring-it-back) proves that it did, so look before you delete a disk.
 - **There is one server, and no other takes over if it fails.** You bring the library back from the backup, by hand. Never run two servers on one library.
 - **A backup goes back 14 days**, and holds the notes only. Tokens are never in it, so after losing the disk you give everyone a new one.
@@ -26,7 +26,7 @@ Run every later command in that folder. Save this in it as `compose.yaml`:
 ```yaml compose.yaml
 services:
   library:
-    image: ghcr.io/mauricedesaxe/lazar-library:0.6.0
+    image: ghcr.io/mauricedesaxe/lazar-library:0.7.0
     restart: unless-stopped
     stop_grace_period: 1m
     env_file: library.env
@@ -380,7 +380,7 @@ printf %s "$S3_SECRET_ACCESS_KEY" | railway variable set --skip-deploys --stdin 
 Start it, and give it an address. `railway environment edit` asks whether to apply the change now, so answer yes:
 
 ```sh railway
-railway environment edit --service-config library source.image ghcr.io/mauricedesaxe/lazar-library:0.6.0
+railway environment edit --service-config library source.image ghcr.io/mauricedesaxe/lazar-library:0.7.0
 railway domain --port 8000
 ```
 
@@ -418,7 +418,7 @@ After either restore, open the library's address with `/health` at its end. If y
 To search Git files on Railway, deploy an image of your own. Put this `Dockerfile` beside `library.py` and run `railway up` in that folder in place of naming the image:
 
 ```dockerfile
-FROM ghcr.io/mauricedesaxe/lazar-library:0.6.0
+FROM ghcr.io/mauricedesaxe/lazar-library:0.7.0
 COPY --chmod=755 library.py /usr/local/bin/lazar-library
 ```
 
