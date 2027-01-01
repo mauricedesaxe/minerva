@@ -1,7 +1,9 @@
 """What a search may be narrowed by, said once for the index and once for a local record.
 
 The index can hold an older version of a record than the store, so every hit is checked again
-against the current one with `accepts`, which must agree with `index_filter`.
+against the current one with `accepts`, which must agree with `index_filter`. Workspaces are not in
+`index_filter`: a search asks only their namespaces, and `accepts` checks each record's workspace
+again, so a record moved since it was indexed is never found in its old one.
 """
 
 from collections.abc import Collection as Group
@@ -21,6 +23,7 @@ from lazar_library.metadata import (
     Project,
     Status,
 )
+from lazar_library.workspaces import Workspace
 
 
 class SearchFilters(BaseModel):
@@ -35,6 +38,8 @@ class SearchFilters(BaseModel):
     own: bool | None = None
     since: date | None = None
     until: date | None = None
+    workspaces: tuple[Workspace, ...] | None = Field(default=None, min_length=1)
+    """Only records in these. None for every workspace."""
 
 
 @dataclass(frozen=True)
@@ -92,15 +97,18 @@ def index_filter(wanted: Scope) -> Filter:
 def accepts(
     wanted: Scope,
     *,
+    workspace: str | None,
     collection: str,
     tags: Group[str],
     day: date,
     author: str = "",
     own: bool = False,
 ) -> bool:
+    """`workspace` is a record's. A Git file has none, and its project decides whether it is read."""
     value = wanted.filters
     return (
-        (value.collection is None or value.collection == collection)
+        (workspace is None or value.workspaces is None or workspace in value.workspaces)
+        and (value.collection is None or value.collection == collection)
         and all(tag in tags for tag in wanted.required)
         and not any(tag in tags for tag in wanted.excluded)
         and wanted.author in (None, author.casefold().removeprefix("@"))

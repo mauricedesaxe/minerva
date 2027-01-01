@@ -54,6 +54,7 @@ class _Matched(NamedTuple):
     id: int
     version: int
     length: int
+    workspace: str
 
 
 _MATCHED = TypeAdapter(list[_Matched])
@@ -101,8 +102,11 @@ def search_local(
         if catalog.repeats is no_repeats
         else without_repeats(catalog, notes.records, scores=scores)
     )
+    workspaces = {note.id: note.workspace for note in notes.matched}
     hits: list[RecordHit | GitHit] = [
-        RecordHit(number, versions[number], scores[number], None, IndexState.CURRENT)
+        RecordHit(
+            number, versions[number], scores[number], None, IndexState.CURRENT, workspaces[number]
+        )
         for number in numbers
     ]
     hits.extend(_git_hits(git, ranked, scores=scores))
@@ -174,6 +178,7 @@ def _records(session: Session, matched: list[_Matched]) -> dict[int, Record]:
 
 _PASSING = """
 collection IN (SELECT value FROM json_each(:searchable))
+AND (:workspaces IS NULL OR workspace IN (SELECT value FROM json_each(:workspaces)))
 AND (:collection IS NULL OR collection = :collection)
 AND (:author IS NULL OR author = :author)
 AND (:own IS NULL OR own = :own)
@@ -182,13 +187,15 @@ AND (:until IS NULL OR day < :until)
 AND (:required IS NULL OR id IN (SELECT value FROM json_each(:required)))
 AND (:excluded IS NULL OR id NOT IN (SELECT value FROM json_each(:excluded)))
 """
-"""`filters.accepts` for the index's notes. The two must agree."""
+"""`filters.accepts` for the index's notes. The two must agree. The corpus BM25 weighs a word
+against is counted with the same conditions, so a note outside the asked workspaces never changes
+another's score."""
 _CORPUS_OF_PASSING = " ".join(
     ("SELECT count(*), coalesce(sum(length), 0) FROM notes WHERE", _PASSING)
 )
 _PASSING_AMONG = " ".join(
     (
-        "SELECT doc, id, version, length FROM notes",
+        "SELECT doc, id, version, length, workspace FROM notes",
         "WHERE doc IN (SELECT value FROM json_each(:docs)) AND",
         _PASSING,
         "ORDER BY collection, key",
@@ -203,6 +210,7 @@ def _asked(session: Session, wanted: Scope, *, catalog: Catalog) -> dict[str, st
     asked = wanted.filters
     return {
         "searchable": json.dumps(sorted(catalog.searchable)),
+        "workspaces": None if asked.workspaces is None else json.dumps(sorted(asked.workspaces)),
         "collection": asked.collection,
         "author": wanted.author,
         "own": asked.own,

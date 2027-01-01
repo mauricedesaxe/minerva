@@ -9,12 +9,14 @@ from typing import Protocol, Self
 
 import pytest
 from pydantic import BaseModel, JsonValue, TypeAdapter
+from turbopuffer.types.namespace_summary import NamespaceSummary
 
-from lazar_library.cli import Providers, main
+from lazar_library.cli import main
 from lazar_library.gemini import GeminiClient
 from lazar_library.library import Library
+from lazar_library.providers import Providers
 from lazar_library.store import DB_FILE, copy_committed
-from tests.fakes import FakeGemini
+from tests.fakes import FakeGemini, listed
 from tests.git_repository import Repository
 from tests.host import LIBRARY, READER
 from tests.library_namespace import MemoryNamespace
@@ -48,11 +50,14 @@ class Command:
         self.folder: Path = folder
         self.monkeypatch: pytest.MonkeyPatch = monkeypatch
         self.gemini: FakeGemini = FakeGemini()
-        self.namespaces: dict[str, MemoryNamespace] = {}
+        self.held: dict[str, MemoryNamespace] = {}
         self.library: Library = LIBRARY
 
     def namespace(self, namespace: str) -> MemoryNamespace:
-        return self.namespaces.setdefault(namespace, MemoryNamespace())
+        return self.held.setdefault(namespace, MemoryNamespace())
+
+    def namespaces(self, *, prefix: str) -> list[NamespaceSummary]:
+        return listed(self.held, prefix=prefix)
 
     def turbopuffer(self, *, api_key: str, region: str) -> Self:
         assert region == "gcp-us-central1"
@@ -96,8 +101,8 @@ def say(command: Command, capsys: pytest.CaptureFixture[str]) -> Say:
     return run
 
 
-def _keys(answer: Json) -> list[str]:
-    return [str(row["key"]) for row in TypeAdapter(list[Json]).validate_python(answer["records"])]
+def _keys(answer: Json, field: str = "key") -> list[str]:
+    return [str(row[field]) for row in TypeAdapter(list[Json]).validate_python(answer["records"])]
 
 
 def test_a_saved_note_is_read_back_listed_and_kept_through_an_edit(say: Say) -> None:
@@ -136,7 +141,7 @@ def test_index_then_search_finds_the_note_and_names_what_waits(command: Command,
     _ = say("put", "--request-key", "tea", stdin=TEA).json_body
     done = say("index").json_body
     assert (done["embedded"], done["upserted"], done["pending"]) == (1, 1, 0)
-    assert list(command.namespaces["tea-notes"].rows) == ["record:1"]
+    assert list(command.held["tea-notes.workspace.shared"].rows) == ["record:1"]
 
     [hit] = TypeAdapter(list[Json]).validate_python(say("search", "mint tea").json_body["hits"])
     assert hit["home"] == "library"
@@ -166,7 +171,7 @@ def test_a_local_search_needs_no_account_and_each_answer_says_which_search_ran(
         "keyword": say("search", "mint tea", "--mode", "keyword").json_body["mode"],
     }
     calls = command.gemini.calls
-    command.namespaces.clear()
+    command.held.clear()
     for name in ("NAMESPACE", "GEMINI_API_KEY", "TURBOPUFFER_API_KEY", "TURBOPUFFER_REGION"):
         monkeypatch.delenv(f"LAZAR_LIBRARY_{name}" if name == "NAMESPACE" else name)
     answer = say("search", "herbal teas", "--mode", "local", "--kind", "idea").json_body
@@ -174,7 +179,7 @@ def test_a_local_search_needs_no_account_and_each_answer_says_which_search_ran(
     assert ran == {"semantic": "semantic", "keyword": "keyword", "local": "local"}
     [hit] = TypeAdapter(list[Json]).validate_python(answer["hits"])
     assert _JSON.validate_python(hit["record"])["key"] == "idea:mint-tea"
-    assert (command.gemini.calls, command.namespaces) == (calls, {})
+    assert (command.gemini.calls, command.held) == (calls, {})
     unknown = say("search", "tea", "--mode", "local", "--project", "nowhere")
     assert unknown.error == ("Error: unknown_project: No note or Git project is named 'nowhere'.\n")
 
@@ -218,14 +223,14 @@ def test_an_index_that_is_gone_or_ran_ahead_is_filled_again_for_free(
     """The store's own count of what it sent says nothing about an index that is gone."""
     _ = say("put", "--request-key", "tea", stdin=TEA).json_body
     _ = say("index").json_body
-    held = dict(command.namespaces["tea-notes"].rows)
+    held = dict(command.held["tea-notes.workspace.shared"].rows)
 
-    command.namespaces.clear()
+    command.held.clear()
     done = say("index").json_body
     assert (done["embedded"], done["upserted"], done["pending"]) == (0, 1, 0)
-    assert command.namespaces["tea-notes"].rows == held
+    assert command.held["tea-notes.workspace.shared"].rows == held
 
-    ahead = command.namespaces["tea-notes"]
+    ahead = command.held["tea-notes.workspace.shared"]
     ahead.rows["record:2"] = held["record:1"] | {"id": "record:2"}
     assert say("index").json_body["upserted"] == 0
     assert say("index", "--rebuild").json_body["upserted"] == 1
@@ -254,12 +259,12 @@ def test_a_rebuild_that_breaks_off_is_finished_by_the_next_run(
     _ = say("put", "--request-key", "lamp", stdin=after_backup).json_body
     _ = say("index").json_body
     command.monkeypatch.setenv("LAZAR_LIBRARY_DATA_DIR", str(restored))
-    namespace = command.namespaces["tea-notes"]
+    namespace = command.held["tea-notes.workspace.shared"]
     namespace.failing_writes.add(namespace.writes + 1)
     broken = say("index", "--rebuild")
     assert broken.code == 1
     assert "TurboPuffer delete failed" in broken.error
-    assert "The rebuild is unfinished: run `index --rebuild` again." in broken.error
+    assert "The rebuild is unfinished: run `index` again to finish it." in broken.error
     assert "and 2 wait." in broken.error
     assert set(namespace.rows) == {"record:1", "record:2", "record:3"}
 
@@ -323,7 +328,7 @@ def test_a_host_gives_the_command_its_own_collections_store_and_namespace(
     }
     _ = say("put", "--request-key", "descale", stdin=reminder).json_body
     _ = say("index").json_body
-    assert list(command.namespaces) == ["reader"]
+    assert [name for name, held in command.held.items() if held.rows] == ["reader.workspace.shared"]
     assert (tmp_path / "reader.sqlite3").is_file()
     assert not (tmp_path / DB_FILE).exists()
 
@@ -400,3 +405,48 @@ def test_a_malformed_key_stops_only_the_commands_that_send_it(
             )
         else:
             assert len(TypeAdapter(list[Json]).validate_python(answer.json_body["hits"])) == 1
+
+
+def test_a_workspace_is_named_on_each_verb_and_a_note_moves(command: Command, say: Say) -> None:
+    """The workspaces plan: every verb takes a workspace, a list page can end inside a key, and
+    `note move` moves a note, which the next index follows without a new embedding."""
+    _ = say("put", "--request-key", "tea", stdin=TEA).json_body
+    garden = TEA | {"text": "Grow mint."}
+    saved = say("put", "--request-key", "garden", "--workspace", "garden", stdin=garden).json_body
+    assert (saved["workspace"], saved["version"]) == ("garden", 1)
+    both = say("get", "note", "idea:mint-tea")
+    assert (both.code, both.error) == (
+        1,
+        "Error: ambiguous: The workspaces garden, shared each hold this key. Name one.\n",
+    )
+    read = say("get", "note", "idea:mint-tea", "--workspace", "garden").json_body
+    assert read["text"] == "Grow mint."
+    first = say("list", "note", "--limit", "1").json_body
+    assert first["next_workspace"] == "garden"
+    later = say("list", "note", "--after", "idea:mint-tea", "--after-workspace", "garden")
+    assert _keys(later.json_body, "workspace") == ["shared"]
+    assert _keys(say("list", "note", "--workspace", "garden").json_body, "workspace") == ["garden"]
+
+    done = say("index", "--workspace", "garden").json_body
+    assert (done["embedded"], done["pending"]) == (1, 0)
+    assert list(command.held) == ["tea-notes", "tea-notes.workspace.garden"]
+    _ = say("index").json_body
+    found = say("search", "mint", "--mode", "keyword", "--workspace", "garden").json_body
+    [hit] = TypeAdapter(list[Json]).validate_python(found["hits"])
+    assert hit["workspace"] == "garden"
+
+    roses = TEA | {"key": "idea:roses", "text": "Water roses."}
+    _ = say("put", "--request-key", "roses", stdin=roses).json_body
+    _ = say("index").json_body
+    calls = command.gemini.calls
+    moved = say("note", "move", "note", "idea:roses", "--from", "shared", "--to", "garden")
+    assert moved.json_body["workspace"] == "garden"
+    after = say("index").json_body
+    assert (after["embedded"], after["upserted"]) == (0, 1)
+    assert sorted(command.held["tea-notes.workspace.garden"].rows) == ["record:2", "record:3"]
+    assert list(command.held["tea-notes.workspace.shared"].rows) == ["record:1"]
+    assert command.gemini.calls == calls
+    taken = say("note", "move", "note", "idea:mint-tea", "--from", "shared", "--to", "garden")
+    assert taken.error == (
+        "Error: taken: The workspace garden already holds a record with this key.\n"
+    )

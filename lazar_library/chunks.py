@@ -27,7 +27,7 @@ from lazar_library.gemini import (
     count_tokens,
 )
 from lazar_library.store import write
-from lazar_library.store_types import Base
+from lazar_library.store_types import Base, listed
 
 RESPLIT_ATTEMPTS = 4
 RESPLIT_HEADROOM = 0.9
@@ -274,7 +274,7 @@ def sections(session: Session, hits: Sequence[tuple[DocId, int]]) -> dict[tuple[
         return {}
     rows = session.execute(
         select(SearchChunkRow.doc_id, SearchChunkRow.chunk, SearchChunkRow.section).where(
-            SearchChunkRow.doc_id.in_(sorted({doc_id for doc_id, _ in hits}))
+            SearchChunkRow.doc_id.in_(listed({doc_id for doc_id, _ in hits}, Text()))
         )
     ).tuples()
     wanted = set(hits)

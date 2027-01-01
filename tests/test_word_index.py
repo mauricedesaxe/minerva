@@ -217,6 +217,7 @@ def _git_sections(catalog: Catalog, filters: SearchFilters) -> list[tuple[str, s
         for text in (read_text(checkout, file).unwrap(),)
         if accepts(
             wanted,
+            workspace=None,
             collection="git",
             tags=text.tags,
             day=text.status_day or last_change(checkout, path).unwrap().day,

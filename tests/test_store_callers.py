@@ -5,12 +5,14 @@ import json
 from pathlib import Path
 
 from sqlalchemy import MetaData, Table, create_engine, insert, select
+from sqlalchemy.pool import NullPool
 
 from lazar_library.library import Library
 from lazar_library.saving import put_record
 from lazar_library.store import DB_FILE, open_session
 from lazar_library.store_records import RecordInput, delete, get
 from lazar_library.store_schema import BASELINE, Schema
+from lazar_library.workspaces import SHARED
 
 MOVED = ("records", "record_versions", "record_tags", "requests")
 BEFORE = Schema(BASELINE.migrations, "library_0001")
@@ -38,7 +40,7 @@ def _as_saved_by_0_3_0(data_dir: Path) -> None:
     with open_session(old, schema=BEFORE):
         pass
     held = {name: _table(new, name) for name in MOVED}
-    with create_engine(f"sqlite:///{new / DB_FILE}").connect() as source:
+    with create_engine(f"sqlite:///{new / DB_FILE}", poolclass=NullPool).connect() as source:
         rows = {
             name: [dict(row) for row in source.execute(select(table)).mappings()]
             for name, table in held.items()
@@ -47,7 +49,7 @@ def _as_saved_by_0_3_0(data_dir: Path) -> None:
         snapshot = json.loads(version["snapshot"])
         del snapshot["saved_by"]
         version["snapshot"] = json.dumps(snapshot)
-    with create_engine(f"sqlite:///{old / DB_FILE}").begin() as target:
+    with create_engine(f"sqlite:///{old / DB_FILE}", poolclass=NullPool).begin() as target:
         for name in MOVED:
             table = _table(old, name)
             for row in rows[name]:
@@ -56,7 +58,7 @@ def _as_saved_by_0_3_0(data_dir: Path) -> None:
 
 
 def _table(data_dir: Path, name: str) -> Table:
-    engine = create_engine(f"sqlite:///{data_dir / DB_FILE}")
+    engine = create_engine(f"sqlite:///{data_dir / DB_FILE}", poolclass=NullPool)
     return Table(name, MetaData(), autoload_with=engine, resolve_fks=False)
 
 
@@ -67,8 +69,8 @@ def test_an_older_store_keeps_its_notes_and_receipts_and_starts_naming_who_saves
     library = Library()
 
     with library.session(tmp_path / "old") as session:
-        now = get(session, "note", key="idea:mint-tea")
-        first = get(session, "note", key="idea:mint-tea", version=1)
+        now = get(session, "note", key="idea:mint-tea", workspace=SHARED)
+        first = get(session, "note", key="idea:mint-tea", version=1, workspace=SHARED)
         assert now is not None
         assert first is not None
         assert (now["text"], now["version"], now["saved_by"]) == (EDITED.text, 2, None)
@@ -87,7 +89,7 @@ def test_an_older_store_keeps_its_notes_and_receipts_and_starts_naming_who_saves
 
         assert save(TEA, "first", caller="local") == 1
         assert save(TEA, "first", caller="ada") == 3
-        now = get(session, "note", key="idea:mint-tea")
+        now = get(session, "note", key="idea:mint-tea", workspace=SHARED)
         assert now is not None
         assert now["saved_by"] == "ada"
 

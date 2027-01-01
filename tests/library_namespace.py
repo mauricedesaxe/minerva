@@ -13,15 +13,52 @@ from turbopuffer.types.custom import Filter
 from turbopuffer.types.distance_metric import DistanceMetric
 from turbopuffer.types.namespace_multi_query_params import Query
 from turbopuffer.types.namespace_multi_query_response import NamespaceMultiQueryResponse, Result
+from turbopuffer.types.namespace_summary import NamespaceSummary
 from turbopuffer.types.namespace_write_response import NamespaceWriteResponse
 from turbopuffer.types.row import Row
 
-from tests.fakes import FakeNamespace, missing_namespace
+from lazar_library.namespace import Namespaces
+from tests.fakes import (
+    LIBRARY_NAMESPACE,
+    SHARED_NAMESPACE,
+    FakeNamespace,
+    listed,
+    missing_namespace,
+)
 
 _WORD = re.compile(r"\w+")
 _VECTOR = TypeAdapter(list[float])
 _TAGS = TypeAdapter(list[str])
 _PARTS = TypeAdapter(list[tuple[object, ...]])
+
+
+class MemoryService:
+    """TurboPuffer's namespaces held in memory, each made the first time something names it."""
+
+    def __init__(self) -> None:
+        self.held: dict[str, MemoryNamespace] = {}
+
+    def namespace(self, namespace: str) -> "MemoryNamespace":
+        return self.held.setdefault(namespace, MemoryNamespace())
+
+    def namespaces(self, *, prefix: str) -> list[NamespaceSummary]:
+        return listed(self.held, prefix=prefix)
+
+    @property
+    def index(self) -> Namespaces:
+        return Namespaces(self, LIBRARY_NAMESPACE)
+
+    @property
+    def shared(self) -> "MemoryNamespace":
+        return self.namespace(SHARED_NAMESPACE)
+
+    def rows(self) -> dict[str, dict[str, object]]:
+        """Every row of every namespace, by `namespace/id`."""
+        return {
+            f"{name}/{row_id}": row
+            for name, held in self.held.items()
+            for row_id, row in held.rows.items()
+        }
 
 
 class MemoryNamespace(FakeNamespace):
@@ -60,6 +97,14 @@ class MemoryNamespace(FakeNamespace):
         }
         self.rows.update({str(row["id"]): row for row in self.upserted[before:]})
         return done
+
+    @override
+    def delete_all(self) -> object:
+        if not self.known_attributes:
+            raise missing_namespace()
+        _ = super().delete_all()
+        self.rows, self.known_attributes = {}, set()
+        return None
 
     @override
     def multi_query(self, *, queries: Iterable[Query]) -> NamespaceMultiQueryResponse:

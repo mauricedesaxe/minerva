@@ -1,11 +1,11 @@
 """Keep a search index of the Git files projects declare, as pointers to them.
 
 The index is derived: every row can be rebuilt from Git, and none of it reaches the store. Each
-section of a file is one row, which carries the text to search and where that text lives. The
-index itself is the only record of what was indexed, so a rerun compares it with Git and mends any
-difference, a deleted or renamed file included. It is also the only place the embeddings of Git
-files are kept, so a changed file takes each section it still has, word for word, from its own
-rows and pays Gemini only for new or edited sections.
+project has a namespace of its own, and each section of a file is one row in it, which carries the
+text to search and where that text lives. The index itself is the only record of what was indexed,
+so a rerun compares it with Git and mends any difference, a deleted or renamed file included. It is
+also the only place the embeddings of Git files are kept, so a changed file takes each section it
+still has, word for word, from its own rows and pays Gemini only for new or edited sections.
 """
 
 import hashlib
@@ -36,7 +36,7 @@ from lazar_library.git_files import (
     open_checkout,
     read_text,
 )
-from lazar_library.namespace import STORE_SCHEMA, ContentNamespace
+from lazar_library.namespace import STORE_SCHEMA, ContentNamespace, Namespaces
 from lazar_library.vectors import SearchIndex
 
 GIT_COLLECTION = "git"
@@ -141,10 +141,12 @@ def indexed_files(
     return Success(found)
 
 
-def _held_vectors(target: SearchIndex, parent: DocId) -> Result[Held, ProviderFailure]:
+def _held_vectors(
+    namespace: ContentNamespace, target: SearchIndex, *, parent: DocId
+) -> Result[Held, ProviderFailure]:
     """Every row of the file counts, a first row or not, because a row's vector always belongs to
     its own `section_sha`, even when an earlier send broke off before the file was finished."""
-    listed = _rows_where(target.namespace, ("parent", "Eq", parent), exclude=["content"])
+    listed = _rows_where(namespace, ("parent", "Eq", parent), exclude=["content"])
     if isinstance(listed, Failure):
         return listed
     held: Held = {}
@@ -227,13 +229,13 @@ class ProjectStatus:
 
 
 def git_status(
-    namespace: ContentNamespace, home: GitHome
+    namespaces: Namespaces, home: GitHome
 ) -> Result[dict[str, ProjectStatus], ProviderFailure]:
-    listed = _held_files(namespace)
-    if isinstance(listed, Failure):
-        return listed
     found: dict[str, ProjectStatus] = {}
     for project in home.projects:
+        listed = _held_files(namespaces.child("git", project.name))
+        if isinstance(listed, Failure):
+            return listed
         opened = open_checkout(home, project)
         if isinstance(opened, Failure):
             found[project.name] = ProjectStatus(None, 0, 0, opened.failure().reason)
@@ -249,28 +251,23 @@ def git_status(
 def index_git(
     target: SearchIndex, home: GitHome, *, max_usd: Decimal
 ) -> Result[GitOutcome, ProviderFailure]:
-    """Bring the index in step with each project's declared files, as far as `max_usd` reaches.
-    A project whose checkout cannot be read keeps its rows and is named, never emptied."""
-    listed = _held_files(target.namespace)
-    if isinstance(listed, Failure):
-        return listed
-    indexed = listed.unwrap()
+    """Bring each project's namespace in step with its declared files, as far as `max_usd`
+    reaches. A project whose checkout cannot be read keeps its rows and is named, never emptied."""
     outcome = GitOutcome()
-    undeclared = sorted(indexed.keys() - {project.name for project in home.projects})
-    for name in undeclared:
-        dropped = _delete(target, name, paths=sorted(indexed[name]))
-        if isinstance(dropped, Failure):
-            return dropped
-        outcome.projects[name] = ProjectOutcome(removed=len(indexed[name]))
     for project in home.projects:
+        namespace = target.namespaces.child("git", project.name)
+        listed = _held_files(namespace)
+        if isinstance(listed, Failure):
+            return listed
         opened = open_checkout(home, project)
         if isinstance(opened, Failure):
             outcome.projects[project.name] = ProjectOutcome(unavailable=opened.failure().reason)
             continue
         synced = _sync(
+            namespace,
             target,
-            opened.unwrap(),
-            indexed=indexed.get(project.name, {}),
+            checkout=opened.unwrap(),
+            indexed=listed.unwrap().get(project.name, {}),
             outcome=outcome,
             max_usd=max_usd,
         )
@@ -280,9 +277,10 @@ def index_git(
 
 
 def _sync(
+    namespace: ContentNamespace,
     target: SearchIndex,
-    checkout: Checkout,
     *,
+    checkout: Checkout,
     indexed: dict[str, str],
     outcome: GitOutcome,
     max_usd: Decimal,
@@ -290,7 +288,7 @@ def _sync(
     done = ProjectOutcome(commit=checkout.commit)
     outcome.projects[checkout.project.name] = done
     gone = sorted(indexed.keys() - checkout.files.keys())
-    dropped = _delete(target, checkout.project.name, paths=gone)
+    dropped = _delete(namespace, checkout.project.name, paths=gone)
     if isinstance(dropped, Failure):
         return dropped
     done.removed = len(gone)
@@ -301,7 +299,7 @@ def _sync(
         if isinstance(read, Failure):
             done.unavailable = read.failure().reason
             return Success(None)
-        planned = _plan(target, read.unwrap(), indexed=path in indexed)
+        planned = _plan(namespace, target, text=read.unwrap(), indexed=path in indexed)
         if isinstance(planned, Failure):
             return planned
         plan = planned.unwrap()
@@ -312,7 +310,7 @@ def _sync(
         if isinstance(changed, Failure):
             done.unavailable = changed.failure().reason
             return Success(None)
-        sent = _send(target, plan, change=changed.unwrap())
+        sent = _send(namespace, target, plan=plan, change=changed.unwrap())
         if isinstance(sent, Failure):
             return sent
         outcome.tokens += plan.tokens
@@ -361,28 +359,28 @@ class _SendPlan:
 
 
 def _plan(
-    target: SearchIndex, text: GitText, *, indexed: bool
+    namespace: ContentNamespace, target: SearchIndex, *, text: GitText, indexed: bool
 ) -> Result[_SendPlan, ProviderFailure]:
     """A file the index never held has no rows to take vectors from, so it costs no query."""
     if not indexed:
         return Success(_SendPlan(text, {}))
     parent = file_id(text.file.project, text.file.path)
-    return _held_vectors(target, parent).map(partial(_SendPlan, text))
+    return _held_vectors(namespace, target, parent=parent).map(partial(_SendPlan, text))
 
 
 def _delete(
-    target: SearchIndex, project: str, *, paths: Sequence[str]
+    namespace: ContentNamespace, project: str, *, paths: Sequence[str]
 ) -> Result[None, ProviderFailure]:
     for batch in batches(paths):
         parents = [file_id(project, path) for path in batch]
-        removed = _remove(target, ("parent", "In", parents))
+        removed = _remove(namespace, ("parent", "In", parents))
         if isinstance(removed, Failure):
             return removed
     return Success(None)
 
 
 def _send(
-    target: SearchIndex, plan: _SendPlan, *, change: LastChange
+    namespace: ContentNamespace, target: SearchIndex, *, plan: _SendPlan, change: LastChange
 ) -> Result[None, ProviderFailure]:
     """The first section vouches for the file. An older version's goes before any other section
     changes, and the new one comes last, so a run that breaks off leaves the file unfinished even
@@ -393,14 +391,14 @@ def _send(
     text = plan.text
     rows = _rows(plan, plan.vectors(embedded), model=target.embedding_model, change=change)
     parent = file_id(text.file.project, text.file.path)
-    unvouched = _remove(target, ("id", "Eq", f"{parent}#0"))
+    unvouched = _remove(namespace, ("id", "Eq", f"{parent}#0"))
     if isinstance(unvouched, Failure):
         return unvouched
-    sent = _upsert(target, rows[1:])
+    sent = upsert_rows(namespace, rows[1:])
     if isinstance(sent, Failure):
         return sent
-    trimmed = _remove(target, stale_chunks_filter({parent: len(rows)}))
-    return _upsert(target, rows[:1]) if isinstance(trimmed, Success) else trimmed
+    trimmed = _remove(namespace, stale_chunks_filter({parent: len(rows)}))
+    return upsert_rows(namespace, rows[:1]) if isinstance(trimmed, Success) else trimmed
 
 
 def _rows(
@@ -441,33 +439,33 @@ def _rows(
     ]
 
 
-def _upsert(
-    target: SearchIndex, rows: Sequence[dict[str, object]]
+def upsert_rows(
+    namespace: ContentNamespace, rows: Sequence[dict[str, object]]
 ) -> Result[None, ProviderFailure]:
     for batch in batches(rows):
         send = partial(
-            target.namespace.write,
+            namespace.write,
             distance_metric="cosine_distance",
             schema=STORE_SCHEMA,
             extra_body={"upsert_rows": list(batch)},
         )
-        sent = _written(send)
+        sent = written(send)
         if isinstance(sent, Failure):
             return sent
     return Success(None)
 
 
-def _remove(target: SearchIndex, rows: Filter) -> Result[None, ProviderFailure]:
+def _remove(namespace: ContentNamespace, rows: Filter) -> Result[None, ProviderFailure]:
     def write() -> None:
         try:
-            _ = target.namespace.write(delete_by_filter=rows)
+            _ = namespace.write(delete_by_filter=rows)
         except NotFoundError:
             return  # No namespace yet, so no row to remove.
 
-    return _written(write)
+    return written(write)
 
 
-def _written(write: Callable[[], object]) -> Result[None, ProviderFailure]:
+def written(write: Callable[[], object]) -> Result[None, ProviderFailure]:
     try:
         _ = write()
     except TurbopufferError as error:

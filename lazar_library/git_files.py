@@ -7,7 +7,7 @@ its current branch never show up as settled. Nothing here writes, fetches or kee
 import re
 import shutil
 import subprocess
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from itertools import islice
@@ -26,6 +26,7 @@ from lazar_library.chunking import (
 from lazar_library.environment import git_environment
 from lazar_library.gemini import EMBEDDING_TOKEN_LIMIT
 from lazar_library.metadata import KIND_TAG, PROJECT_TAG, STATUS_TAG, GitKind, Status
+from lazar_library.workspaces import WORKSPACE
 
 GIT_SECONDS = 20
 _GIT = shutil.which("git") or "git"
@@ -59,6 +60,20 @@ class GitProject:
     ref: str
     """The branch that holds settled files: the remote's where work merges there, else the local."""
     paths: tuple[GitPaths, ...]
+    workspaces: tuple[str, ...] = ()
+    """Only a search of one of these reads the project's files. None named: every search does."""
+
+    def __post_init__(self) -> None:
+        for name in self.workspaces:
+            _ = WORKSPACE.validate_python(name)
+
+    def readable_in(self, workspaces: Collection[str] | None) -> bool:
+        """Whether a search of these workspaces, or of every one when None, reads its files."""
+        return (
+            workspaces is None
+            or not self.workspaces
+            or not set(self.workspaces).isdisjoint(workspaces)
+        )
 
 
 @dataclass(frozen=True)

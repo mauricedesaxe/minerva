@@ -1,5 +1,5 @@
 """The embedding cache and the index target: one `search_vectors` row per document, and the
-TurboPuffer namespace and Gemini client an index run writes through."""
+TurboPuffer namespaces and Gemini client an index run writes through."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from lazar_library.documents import DocId
 from lazar_library.gemini import DEFAULT_EMBEDDING_DIMENSIONS, DEFAULT_EMBEDDING_MODEL, GeminiClient
-from lazar_library.namespace import ContentNamespace
+from lazar_library.namespace import Namespaces
 from lazar_library.store_types import Base
 
 
@@ -19,7 +19,7 @@ def _silent(message: str) -> None:
 
 @dataclass(frozen=True)
 class SearchIndex:
-    namespace: ContentNamespace
+    namespaces: Namespaces
     client: GeminiClient
     log: Callable[[str], None] = field(default=_silent)
     """Where an index run reports counts and skipped documents."""

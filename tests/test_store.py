@@ -15,13 +15,13 @@ from lazar_library.store import (
     adopt,
     adopt_file,
     copy_committed,
-    migration_connection,
     open_session,
     run,
     write,
 )
 from lazar_library.store_errors import StoreUnavailable
 from lazar_library.store_schema import BASELINE, Schema
+from lazar_library.store_upgrade import migration_connection
 from tests.host import (
     CHANNEL_IDS,
     FIRST_CHANNEL,
@@ -36,6 +36,7 @@ from tests.host import (
 
 LIBRARY_TABLES = {
     "index_chunks",
+    "index_resets",
     "record_tags",
     "record_versions",
     "records",
@@ -58,7 +59,7 @@ def open_and_close(data_dir: Path, schema: Schema = BASELINE) -> int:
     return 0
 
 
-def test_the_default_schema_is_the_librarys_eight_tables(tmp_path: Path) -> None:
+def test_the_default_schema_is_the_librarys_tables(tmp_path: Path) -> None:
     with open_session(tmp_path) as store:
         assert tables(store.session) == LIBRARY_TABLES | {"alembic_version"}
 
@@ -94,7 +95,7 @@ def test_a_host_adopts_the_stores_it_wrote_before_it_had_revisions(tmp_path: Pat
 
 BROKEN_REVISION = """
 from alembic import op
-revision, down_revision = "reader_0003", "reader_0002"
+revision, down_revision = "reader_0004", "reader_0003"
 branch_labels = depends_on = None
 def upgrade():
     op.execute("CREATE TABLE half_done (id INTEGER)")
@@ -105,10 +106,10 @@ def upgrade():
 def test_a_failed_revision_leaves_the_store_as_it_was(tmp_path: Path) -> None:
     folder = tmp_path / "migrations"
     _ = shutil.copytree(READER.migrations, folder)
-    _ = (folder / "versions" / "reader_0003.py").write_text(BROKEN_REVISION)
+    _ = (folder / "versions" / "reader_0004.py").write_text(BROKEN_REVISION)
     build(tmp_path, *FIRST_VERSION, FIRST_CHANNEL)
     before = snapshot(tmp_path)
-    broken = Schema(folder, "reader_0003", legacy_version=LEGACY_VERSION)
+    broken = Schema(folder, "reader_0004", legacy_version=LEGACY_VERSION)
 
     with (
         pytest.raises(OperationalError, match="incomplete input"),
@@ -184,10 +185,10 @@ def test_an_error_the_sqlite3_module_raises_itself_keeps_its_traceback(tmp_path:
         (
             [
                 "CREATE TABLE alembic_version (version_num TEXT)",
-                "INSERT INTO alembic_version VALUES ('reader_0003')",
+                "INSERT INTO alembic_version VALUES ('reader_0004')",
             ],
             READER,
-            "Alembic revision reader_0003",
+            "Alembic revision reader_0004",
         ),
     ],
     ids=[

@@ -62,7 +62,7 @@ def _indexing(tmp_path: Path, services: Services, *, limit: str) -> tuple[Backgr
     library = Library()
     budget = DailyBudget(beside(tmp_path, DB_FILE), Decimal(limit))
     client = services.providers.gemini("gemini-key")
-    target = SearchIndex(services.rows, client)
+    target = SearchIndex(services.index, client)
     clones = Clones(library.git, beside(tmp_path, DB_FILE))
     background = Background(
         library, tmp_path, clones=clones, indexing=Indexing(target, budget), fetch_seconds=0
@@ -196,7 +196,7 @@ def test_a_burst_of_saves_is_indexed_by_one_run(tmp_path: Path) -> None:
         tmp_path,
         clones=Clones(library.git, file),
         indexing=Indexing(
-            SearchIndex(services.rows, services.providers.gemini("gemini-key")),
+            SearchIndex(services.index, services.providers.gemini("gemini-key")),
             DailyBudget(file, Decimal(1)),
         ),
         fetch_seconds=0,

@@ -106,8 +106,8 @@ DAMAGE: dict[str, tuple[Callable[[Path], None], str]] = {
         + "missing records row",
     ),
     "a newer program's store": (
-        _altered("UPDATE alembic_version SET version_num = 'reader_0003'"),
-        "Alembic revision reader_0003",
+        _altered("UPDATE alembic_version SET version_num = 'reader_0004'"),
+        "Alembic revision reader_0004",
     ),
 }
 
@@ -165,7 +165,7 @@ def test_an_older_copy_is_upgraded_as_it_is_restored(world: World, tmp_path: Pat
     assert [path.name for path in target.parent.iterdir()] == [DB_FILE]
     with closing(sqlite3.connect(target)) as raw:
         assert raw.execute("SELECT version_num FROM alembic_version").fetchall() == [
-            ("reader_0002",)
+            ("reader_0003",)
         ]
     assert channels(target) == ["C1"]
     with open_reader(target.parent):

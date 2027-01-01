@@ -9,7 +9,7 @@ from turbopuffer import Turbopuffer
 
 from lazar_library.environment import Settings, usable_key
 from lazar_library.gemini import GeminiClient
-from lazar_library.namespace import NamespaceService
+from lazar_library.namespace import Namespaces, NamespaceService
 from lazar_library.vectors import SearchIndex
 
 
@@ -31,7 +31,8 @@ PROVIDERS = Providers(gemini=GeminiClient, turbopuffer=Turbopuffer)
 def connect(
     providers: Providers, settings: Settings, *, namespace: str | None, embeds: bool
 ) -> Result[SearchIndex, str]:
-    """The search index a store uses. `namespace` is the host's own, over the setting. Only a run
+    """The search index a store uses. `namespace` is the host's own, over the setting, and names
+    each workspace's and Git project's namespace. Only a run
     that embeds needs Gemini's key, so no other one looks at it."""
     given, name = settings, namespace or settings.namespace
     keys = {"TURBOPUFFER_API_KEY": given.turbopuffer_api_key}
@@ -50,4 +51,4 @@ def connect(
         return Failure("; ".join(refused))
     service = providers.turbopuffer(region=region, api_key=checked["TURBOPUFFER_API_KEY"].unwrap())
     gemini = providers.gemini(checked["GEMINI_API_KEY"].unwrap() if embeds else "")
-    return Success(SearchIndex(service.namespace(name), gemini))
+    return Success(SearchIndex(Namespaces(service, name), gemini))

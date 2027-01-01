@@ -77,7 +77,7 @@ def _reread(home: GitHome, text: str, *, filters: SearchFilters) -> list[_Place]
         for path, file in checkout.files.items():
             read = read_text(checkout, file).unwrap()
             day = read.status_day or last_change(checkout, path).unwrap().day
-            if accepts(wanted, collection="git", tags=read.tags, day=day):
+            if accepts(wanted, workspace=None, collection="git", tags=read.tags, day=day):
                 sections.extend(
                     ((path, read.title, part.heading), part.text) for part in read.sections
                 )

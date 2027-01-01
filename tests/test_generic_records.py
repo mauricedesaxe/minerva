@@ -20,6 +20,7 @@ from lazar_library.store_records import (
     reference,
 )
 from lazar_library.store_records_models import RecordVersion
+from lazar_library.workspaces import SHARED
 
 
 def test_retry_version_history_and_tombstone(tmp_path: Path) -> None:
@@ -108,11 +109,15 @@ def test_history_pages_and_prior_version_survive_deletion(tmp_path: Path) -> Non
         assert isinstance(
             delete(store.session, "note", key="idea:example", request_key="delete"), Success
         )
-        first, cursor = versions(store.session, "note", key="idea:example", limit=2)
-        second, end = versions(store.session, "note", key="idea:example", before=cursor, limit=2)
+        first, cursor = versions(
+            store.session, "note", key="idea:example", limit=2, workspace=SHARED
+        )
+        second, end = versions(
+            store.session, "note", key="idea:example", before=cursor, limit=2, workspace=SHARED
+        )
         assert first + second == [3, 2, 1]
         assert end is None
-        old = get(store.session, "note", key="idea:example", version=1)
+        old = get(store.session, "note", key="idea:example", version=1, workspace=SHARED)
         assert old is not None and old["text"] == "First draft"
         assert get(store.session, "note", key="idea:example") is None
 

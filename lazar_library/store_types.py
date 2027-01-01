@@ -5,16 +5,26 @@ types map them to Python values without changing a stored byte, so SQLAlchemy's 
 JSON, and Boolean types stay out. A host can declare its own tables on `Base` with them.
 """
 
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime
 from enum import Enum, StrEnum, auto
 from typing import final, override
 
-from sqlalchemy import Dialect, Integer, Text
+from sqlalchemy import Dialect, Integer, Text, TextualSelect, text
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.types import TypeDecorator
 
 from lazar_library.store_errors import StoreUnavailable
+
+
+def listed(values: Iterable[int] | Iterable[str], kind: Integer | Text) -> TextualSelect:
+    """The values as one bound JSON list, to use in `IN`. SQLite limits how many values one
+    statement may bind, and a search of many namespaces can name more candidates than that."""
+    bound = text("SELECT value FROM json_each(:values)").bindparams(
+        values=json.dumps(sorted(values))
+    )
+    return bound.columns(value=kind)
 
 
 class Base(DeclarativeBase):

@@ -86,7 +86,7 @@ REFUSED = (
         lambda data_dir: build(
             data_dir,
             "CREATE TABLE alembic_version (version_num TEXT)",
-            "INSERT INTO alembic_version VALUES ('reader_0003')",
+            "INSERT INTO alembic_version VALUES ('reader_0004')",
         ),
     ),
 )
@@ -238,6 +238,6 @@ def test_a_refusal_says_what_the_store_is_and_what_it_must_be(
     _at(FIRST_REVISION)(tmp_path)
     assert run(open_current) == 1
     assert capsys.readouterr().err == (
-        "Error: the store must already be at revision reader_0002, and is at Alembic revision "
+        f"Error: the store must already be at revision {READER.head}, and is at Alembic revision "
         + "reader_0001. Migrate it with the program that owns it.\n"
     )

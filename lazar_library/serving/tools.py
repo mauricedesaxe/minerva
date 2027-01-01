@@ -20,7 +20,7 @@ from lazar_library.answering import answer, problems
 from lazar_library.filters import SearchFilters
 from lazar_library.git_files import open_checkout
 from lazar_library.library import Library
-from lazar_library.namespace import ContentNamespace
+from lazar_library.namespace import Namespaces
 from lazar_library.runs import embed_query, pending_count
 from lazar_library.saving import put_record
 from lazar_library.search import MAX_HITS, SearchMode, SearchProblem
@@ -29,8 +29,18 @@ from lazar_library.serving.clones import Clones
 from lazar_library.serving.save_queue import SaveQueue
 from lazar_library.serving.spending import DailyBudget, DailyLimitReached, PaidPost
 from lazar_library.store_errors import StoreUnavailable
-from lazar_library.store_records import LOCAL, RecordInput, get, list_records, versions
+from lazar_library.store_records import (
+    LOCAL,
+    InWorkspaces,
+    ListPosition,
+    RecordInput,
+    get,
+    list_records,
+    next_fields,
+    versions,
+)
 from lazar_library.vectors import SearchIndex
+from lazar_library.workspaces import SHARED, Workspace
 
 _LOG = logging.getLogger(__name__)
 
@@ -39,6 +49,10 @@ CollectionName = Annotated[str, Field(min_length=1, description="Such as `note`.
 Tag = Annotated[str, Field(min_length=1, max_length=200)]
 Since = Annotated[date | None, Field(description="From this day on.")]
 Until = Annotated[date | None, Field(description="Up to the day before this one.")]
+InWorkspace = Annotated[
+    Workspace | None,
+    Field(description="The workspace. By default whichever one holds the key, if only one does."),
+]
 
 
 @contextmanager
@@ -74,7 +88,7 @@ class Tools:
     data_dir: Path
     clones: Clones
     budget: DailyBudget
-    namespace: ContentNamespace | None
+    namespace: Namespaces | None
     """The index itself, which a search by word needs no Gemini key for."""
     target: SearchIndex | None
     """The index with Gemini beside it, for search by meaning."""
@@ -111,6 +125,9 @@ class Tools:
         ] = None,
         occurred_at: AwareDatetime | None = None,
         own: Annotated[bool, Field(description="The library's owner wrote the content.")] = False,
+        workspace: Annotated[
+            Workspace, Field(description="Where the record lives. A key is unique inside it.")
+        ] = SHARED,
     ) -> dict[str, JsonValue]:
         with _call() as caller:
             try:
@@ -135,6 +152,7 @@ class Tools:
                     request_key=request_key,
                     expected_version=expected_version,
                     caller=caller,
+                    workspace=workspace,
                 )
 
             saved = await self.queue.run(save)
@@ -148,6 +166,7 @@ class Tools:
         request_key: str,
         expected_version: int | None,
         caller: str,
+        workspace: str,
     ) -> dict[str, JsonValue]:
         with self.library.session(self.data_dir) as session:
             saved = put_record(
@@ -157,6 +176,7 @@ class Tools:
                 request_key=request_key,
                 expected_version=expected_version,
                 caller=caller,
+                workspace=workspace,
             )
         if isinstance(saved, Failure):
             raise ToolError(f"{saved.failure().code}: {saved.failure().message}")
@@ -170,9 +190,12 @@ class Tools:
         version: Annotated[
             int | None, Field(ge=1, description="An earlier version. The newest by default.")
         ] = None,
+        workspace: InWorkspace = None,
     ) -> dict[str, JsonValue]:
         with _call(), self.library.session(self.data_dir) as session:
-            found = get(session, collection, key=key, version=version)
+            found = get(session, collection, key=key, version=version, workspace=workspace)
+        if isinstance(found, InWorkspaces):
+            raise ToolError(f"{found.failure.code}: {found.failure.message}")
         if found is None:
             raise ToolError("missing: The record does not exist.")
         return found
@@ -185,21 +208,28 @@ class Tools:
         since: Since = None,
         until: Until = None,
         after: Annotated[str | None, Field(description="The `next` of the page before.")] = None,
+        after_workspace: Annotated[
+            Workspace | None, Field(description="The `next_workspace` of the page before.")
+        ] = None,
         descending: bool = False,
         limit: Annotated[int, Field(ge=1, le=200)] = 50,
+        workspace: Annotated[
+            Workspace | None, Field(description="Only this workspace. Every one by default.")
+        ] = None,
     ) -> dict[str, object]:
         with _call(), self.library.session(self.data_dir) as session:
             records, following = list_records(
                 session,
                 collection,
-                after=after,
+                after=None if after is None else ListPosition(after, after_workspace),
                 tags=tuple(tags or ()),
                 limit=limit,
                 since=since,
                 until=until,
                 descending=descending,
+                workspace=workspace,
             )
-        return {"records": [_without_text(row) for row in records], "next": following}
+        return {"records": [_without_text(row) for row in records], **next_fields(following)}
 
     def versions(
         self,
@@ -208,9 +238,15 @@ class Tools:
         key: Key,
         before: Annotated[int | None, Field(description="The `next` of the page before.")] = None,
         limit: Annotated[int, Field(ge=1, le=200)] = 50,
+        workspace: InWorkspace = None,
     ) -> dict[str, object]:
         with _call(), self.library.session(self.data_dir) as session:
-            numbers, following = versions(session, collection, key=key, before=before, limit=limit)
+            found = versions(
+                session, collection, key=key, before=before, limit=limit, workspace=workspace
+            )
+        if isinstance(found, InWorkspaces):
+            raise ToolError(f"{found.failure.code}: {found.failure.message}")
+        numbers, following = found
         if not numbers and before is None:
             raise ToolError("missing: The record does not exist.")
         return {"versions": numbers, "next": following}
@@ -237,6 +273,10 @@ class Tools:
         since: Since = None,
         until: Until = None,
         top_k: Annotated[int, Field(ge=1, le=MAX_HITS)] = 10,
+        workspaces: Annotated[
+            list[Workspace] | None,
+            Field(min_length=1, description="Only records in these. Every workspace by default."),
+        ] = None,
     ) -> dict[str, object]:
         with _call():
             try:
@@ -250,6 +290,7 @@ class Tools:
                         "author": author,
                         "since": since,
                         "until": until,
+                        "workspaces": workspaces,
                     },
                     strict=False,
                 )

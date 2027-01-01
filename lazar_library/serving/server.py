@@ -21,7 +21,7 @@ from starlette.responses import JSONResponse
 from lazar_library.collections import Collection
 from lazar_library.environment import Settings
 from lazar_library.library import Library
-from lazar_library.namespace import ContentNamespace
+from lazar_library.namespace import Namespaces
 from lazar_library.providers import PROVIDERS, Providers, connect
 from lazar_library.serving.background import Background, Indexing
 from lazar_library.serving.callers import holder
@@ -83,6 +83,13 @@ def create_server(
         fetch_seconds=allowed.fetch_minutes * 60,
     )
     tools = Tools(library, data_dir, clones, budget, namespace, target, background)
+    for project in library.git.projects:
+        if not project.workspaces:
+            _LOG.warning(
+                "The Git project %s names no workspaces, so everyone who may call this server "
+                + "reads its files.",
+                project.name,
+            )
 
     @asynccontextmanager
     async def lifespan(_: FastMCP[None]) -> AsyncGenerator[None]:
@@ -126,15 +133,15 @@ def create_app(
 
 def _index(
     library: Library, settings: Settings, *, providers: Providers
-) -> tuple[ContentNamespace | None, SearchIndex | None]:
+) -> tuple[Namespaces | None, SearchIndex | None]:
     """The index for searches by word, and the same one with Gemini for searches by meaning."""
     both = connect(providers, settings, namespace=library.namespace, embeds=True)
     if isinstance(both, Success):
         found = both.unwrap()
-        return found.namespace, found
+        return found.namespaces, found
     _LOG.warning("Search by meaning is off. %s", both.failure())
     words = connect(providers, settings, namespace=library.namespace, embeds=False)
-    return (words.unwrap().namespace if isinstance(words, Success) else None), None
+    return (words.unwrap().namespaces if isinstance(words, Success) else None), None
 
 
 def _add_tools(server: FastMCP[None], tools: Tools) -> None:
@@ -145,8 +152,10 @@ def _add_tools(server: FastMCP[None], tools: Tools) -> None:
         tools.save,
         name="save",
         annotations=saves,
-        description="Save a record, or a new version of it. Earlier versions are kept. The "
-        + f"answer is the record without its text, and names you in `saved_by`. The collections:\n\n{collections}",
+        description="Save a record, or a new version of it, in a workspace: `shared` unless you "
+        + "name another. A key is unique inside its workspace. Earlier versions are kept. The "
+        + "answer is the record without its text, and names you in `saved_by`. The collections:"
+        + f"\n\n{collections}",
     )
     _ = server.tool(
         tools.read,
@@ -164,9 +173,10 @@ def _add_tools(server: FastMCP[None], tools: Tools) -> None:
         tools.search,
         name="search",
         annotations=reads,
-        description="Find records, and files in the declared Git projects. A Git hit names the "
-        + "commit that was searched and when the server last fetched it. `searched` names what the "
-        + "index has not caught up with.",
+        description="Find records, and files in the declared Git projects. Each record hit names "
+        + "its workspace, and each Git hit the workspaces of its project, or none when every search "
+        + "reads it. A Git hit names the commit that was searched and when the server last fetched "
+        + "it. `searched` names what the index has not caught up with.",
     )
     _ = server.tool(
         tools.versions,

@@ -8,14 +8,17 @@ words. What matches neither way is counted and named, so nothing goes missing un
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Collection as Group
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import partial
 
 from returns.result import Failure, Result, Success
-from sqlalchemy import Select, select
+from sqlalchemy import Integer, Select, select
 from sqlalchemy.orm import Session
 from turbopuffer import NotFoundError, TurbopufferError
 from turbopuffer.types.namespace_multi_query_params import Query
+from turbopuffer.types.namespace_multi_query_response import NamespaceMultiQueryResponse
 from turbopuffer.types.row import Row
 
 from lazar_library.chunks import sections
@@ -28,6 +31,7 @@ from lazar_library.git_search import (
     GitFileKey,
     GitView,
     IndexState,
+    asked_projects,
     by_words,
     resolve,
     unmatched,
@@ -35,9 +39,11 @@ from lazar_library.git_search import (
 )
 from lazar_library.index import pending_records
 from lazar_library.metadata import NOTE_KINDS, PROJECT_TAG, GitKind, NoteKinds
-from lazar_library.namespace import ContentNamespace
+from lazar_library.namespace import ContentNamespace, Kind, Namespaces
 from lazar_library.ranking import fuse, lift, shared_words, without_filler
 from lazar_library.store_records_models import Record, RecordTag
+from lazar_library.store_types import listed
+from lazar_library.workspaces import SHARED
 
 _RECORD_ID = "record:"
 MAX_HITS = 50
@@ -48,6 +54,8 @@ _ROWS_PER_LIST = MAX_HITS * _CANDIDATES_PER_HIT
 """Every search asks each list for the rows the largest one needs. Asking for fewer cut a list
 short where one file's sections filled it, so the same question ranked differently for five hits
 than for thirty, and the first five hits were not the first five of thirty."""
+_PARALLEL_QUERIES = 8
+"""Namespaces asked at once. A search asks one per workspace and per Git project it may read."""
 
 
 class SearchMode(StrEnum):
@@ -70,6 +78,7 @@ class SearchProblem(StrEnum):
     QUERY_OVER_CAP = "query_over_cap"
     UNKNOWN_PROJECT = "unknown_project"
     UNKNOWN_KIND = "unknown_kind"
+    UNKNOWN_WORKSPACE = "unknown_workspace"
     NOT_SEARCHABLE = "not_searchable"
 
 
@@ -108,6 +117,7 @@ class RecordHit:
     score: float
     section: str | None
     state: IndexState
+    workspace: str
 
 
 @dataclass(frozen=True)
@@ -156,7 +166,7 @@ class _Found:
 
 def search(
     session: Session,
-    namespace: ContentNamespace,
+    namespaces: Namespaces,
     *,
     catalog: Catalog,
     text: str,
@@ -166,9 +176,10 @@ def search(
 ) -> Result[Answer, SearchFailure]:
     """Keyword search alone, or fused with a vector search when `vector` is given.
 
-    Filler words match nothing, except in a keyword search that holds no other word. With a vector,
-    such a query is ranked by meaning alone. A Git file is a project's own settled text, so it is
-    lifted above notes that match about as well.
+    It asks the namespace of each workspace and Git project the filters let it read, all at once,
+    and ranks their rows together. Filler words match nothing, except in a keyword search that holds
+    no other word. With a vector, such a query is ranked by meaning alone. A Git file is a project's
+    own settled text, so it is lifted above notes that match about as well.
     """
     wanted = scope(SearchFilters() if filters is None else filters, catalog.kinds)
     refused = refusal(session, catalog, filters=wanted.filters)
@@ -177,16 +188,24 @@ def search(
     words = without_filler(text)
     if not words and vector is None:
         words = text
+    children: list[tuple[Kind, str]] = [
+        *(("workspace", name) for name in searched_workspaces(session, wanted)),
+        *(("git", project.name) for project in asked_projects(catalog.git, wanted)),
+    ]
+    too_long = namespaces.too_long(children)
+    if too_long is not None:
+        return Failure(SearchFailure(SearchProblem.INDEX_UNCONFIGURED, too_long))
+    readable = [namespaces.child(kind, name) for kind, name in children]
     asked = _ask(
-        namespace,
+        readable,
         words=words,
         width=max(top_k * _CANDIDATES_PER_HIT, _ROWS_PER_LIST),
         vector=vector,
         wanted=wanted,
-    )
+    ).lash(partial(_built_elsewhere, namespaces))
     if isinstance(asked, Failure):
         return asked
-    viewed = view_git(namespace, catalog.git, wanted=wanted)
+    viewed = view_git(namespaces, catalog.git, wanted=wanted)
     if isinstance(viewed, Failure):
         return Failure(SearchFailure(SearchProblem.INDEX_UNREACHABLE, viewed.failure().reason))
     return Success(
@@ -203,7 +222,20 @@ def search(
     )
 
 
+def searched_workspaces(session: Session, wanted: Scope) -> list[str]:
+    """The workspaces asked for, or every one a record is in."""
+    asked = wanted.filters.workspaces
+    if asked is not None:
+        return sorted(set(asked))
+    return list(session.scalars(select(Record.workspace).distinct().order_by(Record.workspace)))
+
+
 def refusal(session: Session, catalog: Catalog, *, filters: SearchFilters) -> SearchFailure | None:
+    unknown = _unknown_workspace(session, catalog, filters=filters)
+    if unknown is not None:
+        return SearchFailure(
+            SearchProblem.UNKNOWN_WORKSPACE, f"No record or Git project is in {unknown!r}."
+        )
     collection, project = filters.collection, filters.project
     if collection not in (None, GIT_COLLECTION, *catalog.searchable):
         return SearchFailure(
@@ -224,43 +256,93 @@ def refusal(session: Session, catalog: Catalog, *, filters: SearchFilters) -> Se
     return None
 
 
+def _unknown_workspace(session: Session, catalog: Catalog, *, filters: SearchFilters) -> str | None:
+    """A workspace no record and no Git project is in, which is most likely mistyped."""
+    named = {project for item in catalog.git.projects for project in item.workspaces}
+    for workspace in sorted(set(filters.workspaces or ())):
+        if workspace == SHARED or workspace in named:
+            continue
+        held = select(Record.id).where(Record.workspace == workspace).limit(1)
+        if session.scalar(held) is None:
+            return workspace
+    return None
+
+
+type _Asked = NamespaceMultiQueryResponse | NotFoundError | TurbopufferError
+
+
 def _ask(
-    namespace: ContentNamespace,
+    namespaces: Sequence[ContentNamespace],
     *,
     words: str,
     width: int,
     vector: list[float] | None,
     wanted: Scope,
 ) -> Result[_Found, SearchFailure]:
+    """One batch of queries per namespace, sent together. A namespace nothing was indexed to yet
+    holds no rows, but when none of them exists the index as a whole does not."""
     ranks: list[tuple[str, str, list[float]] | tuple[str, str, str]] = []
     if vector is not None:
         ranks.append(("vector", "ANN", vector))
     if words:
         ranks.append(("content", "BM25", words))
     queries = [_query(rank, width=width, wanted=wanted) for rank in ranks]
-    try:
-        response = namespace.multi_query(queries=queries)
-    except NotFoundError:
+    answers = _ask_each(namespaces, queries=queries)
+    found = _Found()
+    for response in answers:
+        if isinstance(response, NotFoundError):
+            continue
+        if isinstance(response, TurbopufferError):
+            return Failure(
+                SearchFailure(
+                    SearchProblem.INDEX_UNREACHABLE, f"TurboPuffer query failed: {response}"
+                )
+            )
+        if len(response.results) != len(queries):
+            return Failure(
+                SearchFailure(
+                    SearchProblem.BAD_RESPONSE, "TurboPuffer returned an unexpected result count."
+                )
+            )
+        for (attribute, *_), result in zip(ranks, response.results, strict=True):
+            _collect(found, result.rows or [], by_vector=attribute == "vector")
+    if all(isinstance(response, NotFoundError) for response in answers):
         return Failure(
             SearchFailure(
                 SearchProblem.INDEX_MISSING,
                 "The search index does not exist yet. Index the store first.",
             )
         )
-    except TurbopufferError as error:
-        return Failure(
-            SearchFailure(SearchProblem.INDEX_UNREACHABLE, f"TurboPuffer query failed: {error}")
-        )
-    if len(response.results) != len(queries):
-        return Failure(
-            SearchFailure(
-                SearchProblem.BAD_RESPONSE, "TurboPuffer returned an unexpected result count."
-            )
-        )
-    found = _Found()
-    for (attribute, *_), result in zip(ranks, response.results, strict=True):
-        _collect(found, result.rows or [], by_vector=attribute == "vector")
     return Success(found)
+
+
+def _built_elsewhere(
+    namespaces: Namespaces, failure: SearchFailure
+) -> Result[_Found, SearchFailure]:
+    """None of the asked namespaces exists, as for a workspace nothing was indexed to yet. When
+    another of the library's does, the index exists and holds nothing of theirs, so what waits for
+    it is still named. Only the namespaces' names are read, never what another workspace holds."""
+    if failure.code is not SearchProblem.INDEX_MISSING:
+        return Failure(failure)
+    try:
+        built = bool(namespaces.children("workspace") or namespaces.children("git"))
+    except TurbopufferError as error:
+        reason = f"TurboPuffer listing failed: {error}"
+        return Failure(SearchFailure(SearchProblem.INDEX_UNREACHABLE, reason))
+    return Success(_Found()) if built else Failure(failure)
+
+
+def _ask_each(namespaces: Sequence[ContentNamespace], *, queries: list[Query]) -> list[_Asked]:
+    """Each namespace's answer or failure, in their order."""
+
+    def ask(namespace: ContentNamespace) -> _Asked:
+        try:
+            return namespace.multi_query(queries=queries)
+        except (NotFoundError, TurbopufferError) as error:
+            return error
+
+    with ThreadPoolExecutor(max_workers=_PARALLEL_QUERIES) as pool:
+        return list(pool.map(ask, namespaces))
 
 
 def _query(rank: object, *, width: int, wanted: Scope) -> Query:
@@ -316,13 +398,24 @@ def _answer(
     files = by_words(view, words)
     local: list[tuple[HitKey, int]] = [*by_text.items(), *files]
     legs = [*found.legs, [key for key, _ in sorted(local, key=lambda item: item[1], reverse=True)]]
-    scores = lift(fuse(legs), lambda key: isinstance(key, GitFileKey), lists=len(found.legs))
-    ranked = {key for key in scores if isinstance(key, int)}
+    named = {key for leg in legs for key in leg if isinstance(key, int)}
     records = accepted(
         session,
-        select(Record).where(Record.id.in_(ranked), Record.collection.in_(catalog.searchable)),
+        select(Record).where(
+            Record.id.in_(listed(named, Integer())), Record.collection.in_(catalog.searchable)
+        ),
         wanted=wanted,
     )
+    # A row the store refuses, such as one of a note moved out of the asked workspaces, leaves
+    # every leg before fusion, so it never lowers the rank of a row below it.
+    fused = fuse(
+        [[key for key in leg if not isinstance(key, int) or key in records] for leg in legs]
+    )
+    # The lift is weighed by the ways the index ranked, by meaning and by words, not by the
+    # namespaces asked: each namespace adds legs, and a workspace that matched nothing would
+    # otherwise raise every Git file over the notes it passed.
+    ranked_by = int(mode is SearchMode.SEMANTIC) + int(bool(words))
+    scores = lift(fused, lambda key: isinstance(key, GitFileKey), lists=ranked_by)
     hits: list[RecordHit | GitHit] = [
         *_record_hits(session, catalog, records=records, scores=scores, chunks=found.chunks),
         *_git_hits(view, found.git, scores=scores, words=words),
@@ -369,6 +462,7 @@ def accepted(session: Session, asked: Select[tuple[Record]], *, wanted: Scope) -
         for row in live.values()
         if accepts(
             wanted,
+            workspace=row.workspace,
             collection=row.collection,
             tags=tags[row.id],
             day=effective_at(row).date(),
@@ -410,6 +504,7 @@ def _record_hits(
             score=scores[number],
             section=section or None if state is IndexState.CURRENT else None,
             state=state,
+            workspace=row.workspace,
         )
 
 

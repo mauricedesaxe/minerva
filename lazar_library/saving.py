@@ -8,7 +8,8 @@ from returns.result import Failure, Result
 from sqlalchemy.orm import Session
 
 from lazar_library.collections import Collection
-from lazar_library.store_records import LOCAL, RecordFailure, RecordInput, put
+from lazar_library.store_records import LOCAL, RecordFailure, RecordInput, put, workspace_problem
+from lazar_library.workspaces import SHARED
 
 
 def put_record(
@@ -19,8 +20,9 @@ def put_record(
     request_key: str,
     expected_version: int | None = None,
     caller: str = LOCAL,
+    workspace: str = SHARED,
 ) -> Result[dict[str, JsonValue], RecordFailure]:
-    """Save a record as its collection says. The receipt covers the record as the caller gave it,
+    """Save a record in a workspace as its collection says. The receipt covers the record as the caller gave it,
     so a retry matches even when the collection rewrites its data or tags. `caller` is who makes the
     save, which a server takes from the token and never from the record."""
     definition = next((item for item in collections if item.name == value.collection), None)
@@ -42,6 +44,9 @@ def put_record(
                 code="guarded", message="This collection needs the version the write replaces."
             )
         )
+    refused = workspace_problem(workspace)
+    if refused is not None:
+        return Failure(refused)
     if not request_key:
         return Failure(RecordFailure(code="invalid_request", message="A request key is required."))
     parsed = definition.validate(value.data)
@@ -64,6 +69,7 @@ def put_record(
         expected_version=expected_version,
         request_value=value,
         caller=caller,
+        workspace=workspace,
     )
 
 

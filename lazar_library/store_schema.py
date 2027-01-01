@@ -17,7 +17,7 @@ from lazar_library.store_errors import StoreUnavailable
 class Schema:
     """The Alembic revisions a host's stores follow. The first one must create the library's tables
     with `library_tables.LIBRARY_TABLES`, or hold the same definitions, and one of them must run
-    `library_tables.CALLERS`."""
+    `library_tables.CALLERS` and a later one `library_tables.WORKSPACES`."""
 
     migrations: Path
     """The folder with `env.py` and `versions/`."""
@@ -32,7 +32,7 @@ class Schema:
     that holds no version at all."""
 
 
-BASELINE = Schema(Path(__file__).resolve().parent / "baseline", "library_0002")
+BASELINE = Schema(Path(__file__).resolve().parent / "baseline", "library_0003")
 """The library's tables alone. Its revision name is one no host is likely to use, so a host's own
 store is refused, not mistaken for an up-to-date one."""
 
