@@ -1,3 +1,1 @@
-from lazar_library.migrations.runner import run_revisions
-
-run_revisions()
+from minerva.baseline.env import *  # noqa: F403  # Preserve legacy typed imports.

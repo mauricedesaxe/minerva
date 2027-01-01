@@ -25,12 +25,12 @@ Give each store and each computer an `S3_PREFIX` of its own if they share a buck
 
 ## Keep it running
 
-`lazar-library backup run` uploads until you stop it. It works on Linux and macOS, and any service manager can keep it running. With systemd, put the variables in `~/.config/lazar-library.env`, one `NAME=value` per line, and run `chmod 600` on it. `LAZAR_LIBRARY_DATA_DIR` belongs there too, as a full path. Then save this as `~/.config/systemd/user/lazar-library-backup.service`:
+`minerva backup run` uploads until you stop it. It works on Linux and macOS, and any service manager can keep it running. With systemd, put the variables in `~/.config/minerva.env`, one `NAME=value` per line, and run `chmod 600` on it. `MINERVA_DATA_DIR` belongs there too, as a full path. Then save this as `~/.config/systemd/user/minerva-backup.service`:
 
 ```ini
 [Service]
-EnvironmentFile=%h/.config/lazar-library.env
-ExecStart=%h/.local/bin/lazar-library backup run
+EnvironmentFile=%h/.config/minerva.env
+ExecStart=%h/.local/bin/minerva backup run
 Restart=always
 RestartSec=10
 
@@ -39,23 +39,23 @@ WantedBy=default.target
 ```
 
 ```sh
-systemctl --user enable --now lazar-library-backup
+systemctl --user enable --now minerva-backup
 loginctl enable-linger
 ```
 
-The second command keeps it running while you are logged out. The other `backup` commands need the same variables. Load them into a shell with `set -a; . ~/.config/lazar-library.env; set +a`.
+The second command keeps it running while you are logged out. The other `backup` commands need the same variables. Load them into a shell with `set -a; . ~/.config/minerva.env; set +a`.
 
-**The background job is for macOS only.** There, `lazar-library backup install` sets up a launchd job that starts at login, so you need no service manager. Run it again after you change a key. `backup uninstall` stops the job and deletes the key it used. Each command that stops the job, a reinstall and a restore over the store too, waits until launchd has ended it, and fails if launchd still lists it 30 seconds later. On Linux, `install` changes nothing and names `backup run`.
+**The background job is for macOS only.** There, `minerva backup install` sets up a launchd job that starts at login, so you need no service manager. Run it again after you change a key. `backup uninstall` stops the job and deletes the key it used. Each command that stops the job, a reinstall and a restore over the store too, waits until launchd has ended it, and fails if launchd still lists it 30 seconds later. On Linux, `install` changes nothing and names `backup run`.
 
-`lazar-library backup status` names the last upload. It exits with code 1 when nothing is running, when Litestream cannot copy new saves, for example because the disk is full, or when the last upload is more than five minutes old. A scheduled check can then warn you. A save made in the last few seconds may not be uploaded yet.
+`minerva backup status` names the last upload. It exits with code 1 when nothing is running, when Litestream cannot copy new saves, for example because the disk is full, or when the last upload is more than five minutes old. A scheduled check can then warn you. A save made in the last few seconds may not be uploaded yet.
 
 ## Try a restore
 
 Do this once now, before you need it. It writes to a new folder and leaves your store alone:
 
 ```sh
-lazar-library backup restore --target ~/restore-drill/library.sqlite3
-LAZAR_LIBRARY_DATA_DIR=~/restore-drill lazar-library list note
+minerva backup restore --target ~/restore-drill/library.sqlite3
+MINERVA_DATA_DIR=~/restore-drill minerva list note
 rm -r ~/restore-drill
 ```
 
@@ -66,7 +66,7 @@ Every restore checks the copy before it writes anything: the file must be whole,
 Stop whatever writes to the store, and stop `backup run` if you use it. Then:
 
 ```sh
-lazar-library backup restore --replace
+minerva backup restore --replace
 ```
 
 `--replace` moves the store that stands there aside, under a name ending in `.before-restore-` and the time. It never deletes it. To go back to a moment, add `--at 2026-01-31T09:00:00Z`.
@@ -78,7 +78,7 @@ On a new computer that keeps the store in another folder, the command stops and 
 A restored store can be older than the search index, so a search would match text the store no longer holds. If you search by meaning, rebuild the index:
 
 ```sh
-lazar-library index --rebuild
+minerva index --rebuild
 ```
 
 The rebuild removes every record from the index and sends the restored ones again. If it breaks off, run it again.

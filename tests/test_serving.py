@@ -388,7 +388,7 @@ def test_without_the_extra_serve_names_it_and_the_other_commands_work(data_dir: 
         )
         return done.returncode, done.stderr
 
-    named = "Error: serve needs the `serve` extra: install `lazar-library[serve]`\n"
+    named = "Error: serve needs the `serve` extra: install `minerva[serve]`\n"
     assert say("serve") == (1, named)
     assert say("put", "--request-key", "first") == (0, "")
     assert say("search", "mint teas", "--mode", "local") == (0, "")

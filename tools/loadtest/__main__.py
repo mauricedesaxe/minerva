@@ -2,7 +2,7 @@
 
     uv run python -m tools.loadtest run --notes 10000,100000 --durability --out results.json
     uv run python -m tools.loadtest remote --url https://library.example.com \\
-        --exec "railway ssh --" --image ghcr.io/owner/lazar-library@sha256:... \\
+        --exec "railway ssh --" --image ghcr.io/owner/minerva@sha256:... \\
         --disposable-id <the mark left on its disk> --out results.json
     uv run python -m tools.loadtest ci --out results.json
     uv run python -m tools.loadtest report results.json --out docs/load-test-results.md
@@ -145,7 +145,7 @@ def parse_arguments(command: list[str]) -> argparse.Namespace:
             _ = one.add_argument("--new-disk-command")
             _ = one.add_argument("--held-off-command")
         else:
-            _ = one.add_argument("--image", default="lazar-library-loadtest:local")
+            _ = one.add_argument("--image", default="minerva-loadtest:local")
             _ = one.add_argument("--processors", default="8" if name == "run" else "2")
             _ = one.add_argument("--memory", default="8g" if name == "run" else "4g")
             _ = one.add_argument("--server-env-file")

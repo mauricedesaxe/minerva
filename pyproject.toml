@@ -1,6 +1,6 @@
 [project]
-name = "lazar-library"
-version = "0.7.1"
+name = "minerva"
+version = "0.7.2"
 description = "Versioned notes and records in one SQLite file, found by word with SQLite, or by meaning with Gemini embeddings and TurboPuffer."
 readme = "README.md"
 license = "LicenseRef-MITNC-1.0"
@@ -21,7 +21,8 @@ dependencies = [
 serve = ["fastmcp==4.2.11"]
 
 [project.scripts]
-lazar-library = "lazar_library.cli:main"
+minerva = "minerva.cli:main"
+lazar-library = "minerva.cli:main"
 
 [dependency-groups]
 dev = [
@@ -51,6 +52,7 @@ exclude-newer = "7 days"
 
 [tool.uv.build-backend]
 module-root = ""
+module-name = ["minerva", "lazar_library"]
 
 [tool.ruff]
 line-length = 100
@@ -60,7 +62,7 @@ target-version = "py312"
 select = ["E", "F", "I", "UP", "B", "SIM102", "SIM300", "RET504", "S110", "S113", "S311", "S603", "S606", "RUF005", "RUF007", "RUF100"]
 ignore = ["E501", "UP040"]
 # Not checked here, but by stricter linters that read the same reasons.
-external = ["BLE001", "S104"]
+external = ["BLE001", "PLR0917", "S104"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
@@ -68,11 +70,11 @@ testpaths = ["tests"]
 
 [tool.basedpyright]
 failOnWarnings = false
-include = ["docker", "lazar_library", "tests", "tools"]
+include = ["docker", "minerva", "lazar_library", "tests", "tools"]
 pythonVersion = "3.12"
 
 [tool.vulture]
-paths = ["lazar_library"]
+paths = ["minerva", "lazar_library"]
 min_confidence = 80
 # Protocols repeat their services' keyword-only signatures.
 ignore_names = ["delete_by_filter", "deletes", "dialect", "distance_metric", "extra_body", "queries", "region", "timeout"]

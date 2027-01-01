@@ -1,4 +1,4 @@
-# Run Lazar Library for your company
+# Run Minerva for your company
 
 One server keeps one library, and everyone's coding agents save to it and search it. This guide takes you from an empty server to a library your team uses, with a backup you have restored once.
 
@@ -26,7 +26,7 @@ Run every later command in that folder. Save this in it as `compose.yaml`:
 ```yaml compose.yaml
 services:
   library:
-    image: ghcr.io/mauricedesaxe/lazar-library:0.7.1
+    image: ghcr.io/mauricedesaxe/minerva:0.7.2
     restart: unless-stopped
     stop_grace_period: 1m
     env_file: library.env
@@ -53,7 +53,7 @@ That file holds keys, so let nobody else read it. Then add the first person and 
 
 ```sh setup
 chmod 600 library.env
-docker compose run --rm library lazar-library access add ada
+docker compose run --rm library minerva access add ada
 docker compose up --detach --wait
 ```
 
@@ -71,7 +71,7 @@ The first says `{"status":"ok"}`. The second waits for the first upload, for up 
 Save the list of who has a token. It holds names and no tokens, and you need it to give out new tokens if the disk is lost. This replaces an earlier list only if the new one is complete:
 
 ```sh setup
-docker compose exec -T library lazar-library access list > people.new && mv people.new people.json
+docker compose exec -T library minerva access list > people.new && mv people.new people.json
 ```
 
 Only this server can reach the library so far. [Let your team reach it](#let-your-team-reach-it) next.
@@ -97,13 +97,13 @@ Keep a copy of `compose.yaml`, `library.env` and `people.json` away from this se
 Search by word works with no account. To search by meaning too, add a [Gemini key and a TurboPuffer account](../README.md#what-you-need) to `library.env`, then run `docker compose up --detach --wait`:
 
 ```sh
-LAZAR_LIBRARY_NAMESPACE=company-library
+MINERVA_NAMESPACE=company-library
 GEMINI_API_KEY=...
 TURBOPUFFER_API_KEY=...
 TURBOPUFFER_REGION=gcp-us-central1
 ```
 
-The server then sends the text of notes, Git files and searches to both services. It spends at most $1.00 a day on Gemini. To change that, add `command: lazar-library-server --max-usd-per-day 5` under `library:` in `compose.yaml`. TurboPuffer's charges are outside that limit.
+The server then sends the text of notes, Git files and searches to both services. It spends at most $1.00 a day on Gemini. To change that, add `command: minerva-server --max-usd-per-day 5` under `library:` in `compose.yaml`. TurboPuffer's charges are outside that limit.
 
 ## Let your team reach it
 
@@ -219,26 +219,26 @@ Ask the agent: "Save a note in the library that the kitchen now stocks mint tea,
 Give each person, and each agent that works alone, a name and token of its own. Every save records the name.
 
 ```sh people
-docker compose exec library lazar-library access add grace
-docker compose exec library lazar-library access add research-bot --agent
+docker compose exec library minerva access add grace
+docker compose exec library minerva access add research-bot --agent
 ```
 
 If someone loses a token, replace it. The old one stops at once:
 
 ```sh people
-docker compose exec library lazar-library access add grace --new-token
+docker compose exec library minerva access add grace --new-token
 ```
 
 When someone leaves, remove them. Their next call is refused, and what they saved stays:
 
 ```sh people
-docker compose exec library lazar-library access remove grace
+docker compose exec library minerva access remove grace
 ```
 
 A removed name is never given out again. After each change, save the list of everyone again, and replace the copy you keep away from this server:
 
 ```sh people
-docker compose exec -T library lazar-library access list > people.new && mv people.new people.json
+docker compose exec -T library minerva access list > people.new && mv people.new people.json
 ```
 
 ### A group with private notes
@@ -247,7 +247,7 @@ Give the group a server that shares nothing with the first. On the same machine,
 
 - another port on the left in `compose.yaml`, such as `"127.0.0.1:8001:8000"`
 - a bucket and a key of its own in `library.env`, so that neither group's key reads the other's backup
-- a `LAZAR_LIBRARY_NAMESPACE` of its own, if you search by meaning
+- a `MINERVA_NAMESPACE` of its own, if you search by meaning
 - tokens only for the people in that group
 
 The second folder's name gives it a data volume of its own. With Tailscale, serve it on a port of its own: `sudo tailscale serve --bg --https=8444 8001`. Whoever administers the machine can read both.
@@ -262,10 +262,10 @@ Name the repositories and folders in a small program. Save it as `library.py`, w
 #!/usr/bin/env python3
 from pathlib import Path
 
-from lazar_library.cli import main
-from lazar_library.git_files import GitHome, GitPaths, GitProject
-from lazar_library.library import Library
-from lazar_library.metadata import GitKind
+from minerva.cli import main
+from minerva.git_files import GitHome, GitPaths, GitProject
+from minerva.library import Library
+from minerva.metadata import GitKind
 
 LIBRARY = Library(
     git=GitHome(
@@ -285,21 +285,21 @@ if __name__ == "__main__":
     raise SystemExit(main(library=LIBRARY))
 ```
 
-It takes the place of the `lazar-library` command in the container. Add it to the volumes in `compose.yaml`:
+It takes the place of the `minerva` command in the container. Add it to the volumes in `compose.yaml`:
 
 ```yaml
     volumes:
       - data:/data
-      - ./library.py:/usr/local/bin/lazar-library:ro
+      - ./library.py:/usr/local/bin/minerva:ro
 ```
 
 For private repositories, make a token that can only read them. On GitHub, that is a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to those repositories and the permission **Contents: read-only**. Add it to `library.env`:
 
 ```sh
-LAZAR_LIBRARY_GIT_TOKEN=...
+MINERVA_GIT_TOKEN=...
 ```
 
-It is sent to `github.com` only. For another host, set `LAZAR_LIBRARY_GIT_HOST` too, such as `gitlab.com`. A token expires, so note the date.
+It is sent to `github.com` only. For another host, set `MINERVA_GIT_HOST` too, such as `gitlab.com`. A token expires, so note the date.
 
 Clone each repository into the folder its program entry names, and start:
 
@@ -316,7 +316,7 @@ A result names the commit it was found in and when it was last fetched. If a fet
 To have the server never fetch, add this under `library:` in `compose.yaml`, and run `docker compose up --detach --wait`:
 
 ```yaml fetch-off
-    command: lazar-library-server --fetch-minutes 0
+    command: minerva-server --fetch-minutes 0
 ```
 
 Then run this for each repository from any scheduler on the server. It moves the branch that the library reads, which a plain `git fetch` does not do in these clones:
@@ -336,7 +336,7 @@ A backup counts only once you have restored it. The drills, with every command, 
 Have something ask these two every few minutes, and tell you when one fails:
 
 - `curl --fail http://127.0.0.1:8000/health` says whether the library opens.
-- `docker compose exec -T library lazar-library backup status` exits with 1 when the last upload is more than five minutes old or new saves are not copied.
+- `docker compose exec -T library minerva backup status` exits with 1 when the last upload is more than five minutes old or new saves are not copied.
 
 A backup that cannot reach your storage is tried again every ten seconds, and never stops the server. `docker compose logs library` says why.
 
@@ -345,7 +345,7 @@ A backup that cannot reach your storage is tried again every ten seconds, and ne
 Read [what changed](https://github.com/mauricedesaxe/minerva/commits/main), and check that the backup is healthy. Then put the new version's number in `compose.yaml` and start:
 
 ```sh upgrade
-docker compose exec library lazar-library backup status
+docker compose exec library minerva backup status
 docker compose up --detach --wait
 ```
 
@@ -380,27 +380,27 @@ printf %s "$S3_SECRET_ACCESS_KEY" | railway variable set --skip-deploys --stdin 
 Start it, and give it an address. `railway environment edit` asks whether to apply the change now, so answer yes:
 
 ```sh railway
-railway environment edit --service-config library source.image ghcr.io/mauricedesaxe/lazar-library:0.7.1
+railway environment edit --service-config library source.image ghcr.io/mauricedesaxe/minerva:0.7.2
 railway domain --port 8000
 ```
 
 The server waits until someone has a token. Add the first person inside the container:
 
 ```sh railway
-railway ssh -- lazar-library access add ada
+railway ssh -- minerva access add ada
 railway ssh -- wait-for-backup
-railway ssh -- lazar-library access list > people.new && mv people.new people.json
+railway ssh -- minerva access list > people.new && mv people.new people.json
 ```
 
-Keep `people.json` as [any other server's](#where-the-data-lives). The rest of this guide holds, with `railway ssh -- lazar-library ...` in place of `docker compose exec library lazar-library ...`. Three things differ:
+Keep `people.json` as [any other server's](#where-the-data-lives). The rest of this guide holds, with `railway ssh -- minerva ...` in place of `docker compose exec library minerva ...`. Three things differ:
 
 **To upgrade**, run the `railway environment edit` line above with the new version's number.
 
 **To restore after losing the disk**, attach a new volume at `/data`. The server then waits, as it did at first. Restore before you add anyone. Then add everyone in `people.json` again, agents and removed names too, [as on any server](company-restore.md#lose-the-server-and-bring-it-back):
 
 ```sh railway-recover
-railway ssh -- lazar-library backup restore
-railway ssh -- lazar-library access add ada --new-token
+railway ssh -- minerva backup restore
+railway ssh -- minerva access add ada --new-token
 railway ssh -- wait-for-backup
 ```
 
@@ -408,18 +408,18 @@ railway ssh -- wait-for-backup
 
 ```sh railway-back
 railway environment edit --service-config library deploy.startCommand "sleep infinity"
-railway ssh -- lazar-library backup restore --replace --at 2026-01-31T09:00:00Z
-railway environment edit --service-config library deploy.startCommand "tini -- lazar-library-server"
+railway ssh -- minerva backup restore --replace --at 2026-01-31T09:00:00Z
+railway environment edit --service-config library deploy.startCommand "tini -- minerva-server"
 railway ssh -- wait-for-backup
 ```
 
-After either restore, open the library's address with `/health` at its end. If you search by meaning, run `railway ssh -- lazar-library index --rebuild` too.
+After either restore, open the library's address with `/health` at its end. If you search by meaning, run `railway ssh -- minerva index --rebuild` too.
 
 To search Git files on Railway, deploy an image of your own. Put this `Dockerfile` beside `library.py` and run `railway up` in that folder in place of naming the image:
 
 ```dockerfile
-FROM ghcr.io/mauricedesaxe/lazar-library:0.7.1
-COPY --chmod=755 library.py /usr/local/bin/lazar-library
+FROM ghcr.io/mauricedesaxe/minerva:0.7.2
+COPY --chmod=755 library.py /usr/local/bin/minerva
 ```
 
 Then clone each repository with `railway ssh -- git clone --bare ...`.

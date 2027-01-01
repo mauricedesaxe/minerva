@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 372" width="680" height="372" role="img" aria-labelledby="t d">
-  <title id="t">How Lazar Library works</title>
+  <title id="t">How Minerva works</title>
   <desc id="d">You, a script or an AI agent save notes into library.sqlite3 on your computer. A search by word reads them on your computer. For a search by meaning, index sends changed text to Gemini, and TurboPuffer finds the closest. A note comes back whole.</desc>
   <style>
     :root { color-scheme: light dark; --plate: #edf3f0; --ink: #1b2925; --muted: #51635c; --card: #fff; --line: #b9cbc3; --rule: #c4485a; --mint: #17795a; --mint-fill: #d2ebdf; --amber: #8f5600; --amber-fill: #f9e8c8; --blue: #245f98; --blue-fill: #dbe8f5; }

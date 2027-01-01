@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-COMMAND = "lazar-library"
+COMMAND = "minerva"
 NOTHING_YET = "Last upload: none yet"
 
 
@@ -27,7 +27,7 @@ def main(seconds: float) -> int:
             )
         except subprocess.TimeoutExpired:
             # Storage that never answers holds one question for longer than the whole wait.
-            said = said or "`lazar-library backup status` did not answer."
+            said = said or "`minerva backup status` did not answer."
             break
         said = asked.stdout.strip()
         if asked.returncode == 0 and NOTHING_YET not in said:

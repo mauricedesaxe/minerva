@@ -705,68 +705,6 @@ wheels = [
 ]
 
 [[package]]
-name = "lazar-library"
-version = "0.7.1"
-source = { editable = "." }
-dependencies = [
-    { name = "alembic" },
-    { name = "boto3" },
-    { name = "pydantic" },
-    { name = "requests" },
-    { name = "returns" },
-    { name = "sqlalchemy" },
-    { name = "turbopuffer" },
-]
-
-[package.optional-dependencies]
-serve = [
-    { name = "fastmcp" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "basedpyright" },
-    { name = "httpx" },
-    { name = "mypy" },
-    { name = "pytest" },
-    { name = "pyyaml" },
-    { name = "ruff" },
-    { name = "types-boto3", extra = ["s3"] },
-    { name = "types-pyyaml" },
-    { name = "types-requests" },
-    { name = "vulture" },
-    { name = "xenon" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "alembic", specifier = "==1.20.0" },
-    { name = "boto3", specifier = "==1.43.113" },
-    { name = "fastmcp", marker = "extra == 'serve'", specifier = "==4.2.11" },
-    { name = "pydantic", specifier = "==2.13.4" },
-    { name = "requests", specifier = "==2.32.3" },
-    { name = "returns", specifier = "==0.26.0" },
-    { name = "sqlalchemy", specifier = "==2.0.54" },
-    { name = "turbopuffer", specifier = "==2.11.0" },
-]
-provides-extras = ["serve"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "basedpyright", specifier = "==1.39.10" },
-    { name = "httpx", specifier = "==0.28.1" },
-    { name = "mypy", specifier = "==1.17.1" },
-    { name = "pytest", specifier = "==9.0.3" },
-    { name = "pyyaml", specifier = "==6.0.5" },
-    { name = "ruff", specifier = "==0.16.10" },
-    { name = "types-boto3", extras = ["s3"], specifier = "==1.43.112" },
-    { name = "types-pyyaml", specifier = "==6.0.12.20261223" },
-    { name = "types-requests", specifier = "==2.33.0.20260906" },
-    { name = "vulture", specifier = "==2.16" },
-    { name = "xenon", specifier = "==0.9.3" },
-]
-
-[[package]]
 name = "mako"
 version = "1.4.3"
 source = { registry = "https://pypi.org/simple" }
@@ -870,6 +808,68 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec958cb99bd3efefba235e65cdeb9c84d24a8293ba1d90/mdurl-0.1.2.tar.gz", hash = "sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba", size = 8729, upload-time = "2022-08-14T12:40:10.846Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
+]
+
+[[package]]
+name = "minerva"
+version = "0.7.2"
+source = { editable = "." }
+dependencies = [
+    { name = "alembic" },
+    { name = "boto3" },
+    { name = "pydantic" },
+    { name = "requests" },
+    { name = "returns" },
+    { name = "sqlalchemy" },
+    { name = "turbopuffer" },
+]
+
+[package.optional-dependencies]
+serve = [
+    { name = "fastmcp" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "basedpyright" },
+    { name = "httpx" },
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "pyyaml" },
+    { name = "ruff" },
+    { name = "types-boto3", extra = ["s3"] },
+    { name = "types-pyyaml" },
+    { name = "types-requests" },
+    { name = "vulture" },
+    { name = "xenon" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", specifier = "==1.20.0" },
+    { name = "boto3", specifier = "==1.43.113" },
+    { name = "fastmcp", marker = "extra == 'serve'", specifier = "==4.2.11" },
+    { name = "pydantic", specifier = "==2.13.4" },
+    { name = "requests", specifier = "==2.32.3" },
+    { name = "returns", specifier = "==0.26.0" },
+    { name = "sqlalchemy", specifier = "==2.0.54" },
+    { name = "turbopuffer", specifier = "==2.11.0" },
+]
+provides-extras = ["serve"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "basedpyright", specifier = "==1.39.10" },
+    { name = "httpx", specifier = "==0.28.1" },
+    { name = "mypy", specifier = "==1.17.1" },
+    { name = "pytest", specifier = "==9.0.3" },
+    { name = "pyyaml", specifier = "==6.0.5" },
+    { name = "ruff", specifier = "==0.16.10" },
+    { name = "types-boto3", extras = ["s3"], specifier = "==1.43.112" },
+    { name = "types-pyyaml", specifier = "==6.0.12.20261223" },
+    { name = "types-requests", specifier = "==2.33.0.20260906" },
+    { name = "vulture", specifier = "==2.16" },
+    { name = "xenon", specifier = "==0.9.3" },
 ]
 
 [[package]]

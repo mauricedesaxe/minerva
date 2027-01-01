@@ -14,7 +14,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  IMAGE: ghcr.io/mauricedesaxe/lazar-library
+  IMAGE: ghcr.io/mauricedesaxe/minerva
+  LEGACY_IMAGE: ghcr.io/mauricedesaxe/lazar-library
 
 jobs:
   guide:
@@ -59,6 +60,7 @@ jobs:
           docker buildx build --push \
             --platform linux/amd64,linux/arm64 \
             --tag "$IMAGE:${GITHUB_REF_NAME#v}" \
+            --tag "$LEGACY_IMAGE:${GITHUB_REF_NAME#v}" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .

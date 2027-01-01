@@ -287,7 +287,7 @@ def test_a_missing_setting_is_named_and_a_free_verb_needs_no_key(
         + "`search --mode local` needs none of them\n"
     )
     monkeypatch.delenv("LAZAR_LIBRARY_DATA_DIR")
-    assert say("list", "note").error == "Error: set LAZAR_LIBRARY_DATA_DIR\n"
+    assert say("list", "note").error == "Error: set MINERVA_DATA_DIR\n"
 
 
 @pytest.mark.parametrize(

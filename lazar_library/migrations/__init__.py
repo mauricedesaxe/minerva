@@ -1,4 +1,1 @@
-"""Run a host's Alembic revisions, configured in code. `runner` holds the Alembic calls."""
-
-CONNECTION = "connection"
-"""The `Config.attributes` key a migrations folder's `env.py` finds the open connection under."""
+from minerva.migrations import *  # noqa: F403  # Preserve legacy typed imports.
