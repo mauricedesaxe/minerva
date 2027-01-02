@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="288" viewBox="0 0 760 288" role="img" aria-labelledby="title desc">
+  <title id="title">What stays in a source record</title>
+  <desc id="desc">The original menu is searchable without a model. Optional processing adds a labelled summary below the same menu, preserving the original words.</desc>
+  <style>
+    :root { color-scheme: light dark; --paper: #edf3f0; --card: #fff; --ink: #1b2925; --line: #b9cbc3; --green: #17795a; --mint: #d2ebdf; --amber: #8f5600; --gold: #f9e8c8; }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #15201c; --card: #22302b; --ink: #e5efeb; --line: #465c53; --green: #63cfa5; --mint: #1e4536; --amber: #f2ba63; --gold: #45351a; }
+    }
+    text { fill: var(--ink); font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .label { font-weight: 600; font-size: 18px; }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .card { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+    .green { fill: var(--green); } .amber { fill: var(--amber); }
+    .line { fill: none; stroke: var(--green); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <defs>
+    <g id="menu">
+      <path d="M0 12Q0 0 12 0H292Q304 0 304 12V44H0Z" fill="var(--mint)"/>
+      <path d="M19 11h12l7 7v15H19ZM31 11v7h7" class="line"/>
+      <text x="51" y="28" class="code green">file:menu.md</text>
+      <text x="20" y="76">Steep fresh mint for</text>
+      <text x="20" y="99">five minutes.</text>
+    </g>
+  </defs>
+  <rect width="760" height="288" rx="16" fill="var(--paper)"/>
+  <text x="34" y="41" class="label">Searchable on save</text>
+  <text x="422" y="41" class="label">After optional processing</text>
+  <rect x="34" y="62" width="304" height="124" rx="12" class="card"/>
+  <use href="#menu" x="34" y="62"/>
+  <circle cx="50" cy="228" r="10" class="line"/>
+  <path d="M57 235l9 9" class="line"/>
+  <text x="80" y="235" class="green">“steep” finds this file</text>
+  <path d="M358 146h43" class="line" stroke-dasharray="4 5"/>
+  <path d="M393 138l8 8-8 8" class="line"/>
+  <rect x="422" y="62" width="304" height="200" rx="12" class="card"/>
+  <use href="#menu" x="422" y="62"/>
+  <path d="M422 186h304v64q0 12-12 12H434q-12 0-12-12Z" fill="var(--gold)"/>
+  <text x="442" y="217" class="label amber">AI summary</text>
+  <text x="442" y="242" class="code amber">subscription-codex · route B</text>
+</svg>

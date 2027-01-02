@@ -1,69 +1,52 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 372" width="680" height="372" role="img" aria-labelledby="t d">
-  <title id="t">How Minerva works</title>
-  <desc id="d">You, a script or an AI agent save notes into library.sqlite3 on your computer. A search by word reads them on your computer. For a search by meaning, index sends changed text to Gemini, and TurboPuffer finds the closest. A note comes back whole.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="300" viewBox="0 0 760 300" role="img" aria-labelledby="title desc">
+  <title id="title">One note, two ways to reach it</title>
+  <desc id="desc">The terminal saves a mint tea note in a versioned SQLite library. An assistant connected over MCP searches for mint teas and finds that same note.</desc>
   <style>
-    :root { color-scheme: light dark; --plate: #edf3f0; --ink: #1b2925; --muted: #51635c; --card: #fff; --line: #b9cbc3; --rule: #c4485a; --mint: #17795a; --mint-fill: #d2ebdf; --amber: #8f5600; --amber-fill: #f9e8c8; --blue: #245f98; --blue-fill: #dbe8f5; }
-    @media (prefers-color-scheme: dark) { :root { --plate: #15201c; --ink: #e5efeb; --muted: #a3b7af; --card: #22302b; --line: #465c53; --rule: #e58592; --mint: #63cfa5; --mint-fill: #1e4536; --amber: #f2ba63; --amber-fill: #45351a; --blue: #8dbdec; --blue-fill: #20384f; } }
-    text { fill: var(--ink); font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
-    .b { font-weight: 600; } .s { font-size: 14px; fill: var(--muted); } .h { font-size: 17px; font-weight: 600; }
-    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 14px; }
-    .mint { fill: var(--mint); } .amber { fill: var(--amber); } .blue { fill: var(--blue); } .red { fill: var(--rule); }
-    .mid { text-anchor: middle; } .end { text-anchor: end; }
-    .card { fill: var(--card); stroke: var(--line); } .plate { fill: var(--plate); }
-    .fm { fill: var(--mint-fill); } .fa { fill: var(--amber-fill); } .fb { fill: var(--blue-fill); }
-    .rule { stroke: var(--rule); stroke-width: 1.5; } .faint { stroke: var(--line); }
-    .go { fill: none; stroke: var(--ink); stroke-width: 2; } .dash { stroke-dasharray: 5 5; }
-    .none { fill: none; }
+    :root { color-scheme: light dark; --paper: #edf3f0; --card: #fff; --ink: #1b2925; --line: #b9cbc3; --green: #17795a; --mint: #d2ebdf; --gold: #f3bd65; }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #15201c; --card: #22302b; --ink: #e5efeb; --line: #465c53; --green: #63cfa5; --mint: #1e4536; --gold: #f2ba63; }
+    }
+    text { fill: var(--ink); font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .label { font-size: 18px; font-weight: 600; text-anchor: middle; }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .accent { fill: var(--green); }
+    .card { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+    .line { fill: none; stroke: var(--green); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   </style>
-  <rect x="0" y="0" width="680" height="372" rx="12" class="plate"/>
-  <text x="24" y="34" class="b mint">On your computer, with no account</text>
-  <rect x="24" y="56" width="132" height="150" rx="8" class="card"/>
-  <text x="40" y="82">You, a script</text>
-  <text x="40" y="102">or an AI agent</text>
-  <path d="M24 116H156" class="faint"/>
-  <text x="40" y="140" class="m">put</text>
-  <text x="40" y="162" class="m">get, list</text>
-  <text x="40" y="184" class="m">search</text>
-  <path d="M156 118H226" class="go"/>
-  <path d="M217 112L226 118L217 124" class="go"/>
-  <text x="191" y="108" class="s mid">save</text>
-  <rect x="228" y="52" width="216" height="148" rx="10" class="none faint"/>
-  <rect x="262" y="66" width="148" height="40" rx="4" class="card"/>
-  <rect x="254" y="75" width="164" height="40" rx="4" class="card"/>
-  <rect x="246" y="84" width="180" height="40" rx="4" class="card"/>
-  <path d="M246 97H426" class="rule"/>
-  <rect x="238" y="104" width="196" height="76" rx="6" class="fm"/>
-  <rect x="262" y="112" width="148" height="26" rx="4" class="card"/>
-  <text x="336" y="130" class="m mid">library.sqlite3</text>
-  <text x="336" y="158" class="s mid">Your notes and records,</text>
-  <text x="336" y="174" class="s mid">with every version</text>
-  <path d="M444 142H508" class="go"/>
-  <path d="M499 136L508 142L499 148" class="go"/>
-  <text x="476" y="132" class="s mid">by word</text>
-  <rect x="510" y="66" width="146" height="120" rx="8" class="card"/>
-  <text x="526" y="92" class="b">The answer</text>
-  <path d="M510 104H656" class="rule"/>
-  <text x="526" y="146">Your note,</text>
-  <text x="526" y="165">back whole.</text>
-  <rect x="24" y="230" width="632" height="124" rx="10" class="fa"/>
-  <text x="40" y="260" class="b amber">Search by meaning</text>
-  <text x="40" y="283" class="s">Optional. Needs two</text>
-  <text x="40" y="301" class="s">paid accounts. Text</text>
-  <text x="40" y="319" class="s">leaves your computer</text>
-  <text x="40" y="337" class="s">only here.</text>
-  <path d="M336 200V284" class="go"/>
-  <path d="M330 275L336 284L342 275" class="go"/>
-  <text x="326" y="222" class="m end">index</text>
-  <text x="346" y="222" class="s">only what changed</text>
-  <rect x="238" y="286" width="196" height="54" rx="6" class="card"/>
-  <text x="336" y="308" class="b mid">Gemini</text>
-  <text x="336" y="327" class="s mid">turns text into numbers</text>
-  <path d="M434 313H474" class="go"/>
-  <path d="M465 307L474 313L465 319" class="go"/>
-  <rect x="476" y="286" width="168" height="54" rx="6" class="card"/>
-  <text x="560" y="308" class="b mid">TurboPuffer</text>
-  <text x="560" y="327" class="s mid">finds the closest</text>
-  <path d="M602 286V188" class="go"/>
-  <path d="M596 197L602 188L608 197" class="go"/>
-  <text x="592" y="222" class="s end">by meaning</text>
+  <rect width="760" height="300" rx="16" fill="var(--paper)"/>
+  <text x="128" y="46" class="label">Terminal</text>
+  <text x="380" y="46" class="label">Minerva</text>
+  <text x="632" y="46" class="label">AI assistant</text>
+  <rect x="26" y="78" width="204" height="142" rx="12" class="card"/>
+  <path d="M26 112H230" stroke="var(--line)"/>
+  <g fill="var(--green)"><circle cx="45" cy="95" r="4"/><circle cx="59" cy="95" r="4"/><circle cx="73" cy="95" r="4"/></g>
+  <text x="44" y="141" class="code accent">$ minerva put</text>
+  <text x="44" y="174">Offer mint tea</text>
+  <text x="44" y="197">after dinner.</text>
+  <path d="M239 153h35m-7-7 7 7-7 7M486 153h35m-7-7 7 7-7 7" class="line"/>
+  <g stroke="#17583f" stroke-width="2" stroke-linejoin="round">
+    <path d="M284 133l16-40h160l16 40v70H284Z" fill="#69b191"/>
+    <rect x="310" y="73" width="140" height="85" rx="6" fill="#d2ebdf"/>
+    <rect x="303" y="85" width="154" height="85" rx="6" fill="#fff"/>
+    <rect x="296" y="97" width="168" height="85" rx="6" fill="#fcf7ee"/>
+    <path d="M296 111h168" stroke="#c4485a" stroke-width="1.5"/>
+    <rect x="284" y="131" width="192" height="95" rx="9" fill="#9dd9bc"/>
+    <rect x="347" y="143" width="66" height="52" rx="10" fill="#fcf7ee"/>
+    <path d="M354 206h52" stroke-linecap="round" stroke-width="6"/>
+  </g>
+  <path fill="#1d1e20" fill-rule="evenodd" transform="translate(353 142) scale(.84)" d="M12.5 12 28 18.25 32 25.5 36 18.25 51.5 12 49.5 18.25 51.25 27.5V51.75H39.75V39L32 46.5 24.25 39V51.75H12.75V27.5L14.5 18.25ZM19.125 29.25a4.375 4.375 0 1 0 8.75 0 4.375 4.375 0 1 0-8.75 0ZM36.125 29.25a4.375 4.375 0 1 0 8.75 0 4.375 4.375 0 1 0-8.75 0Z"/>
+  <path d="M550 76h176q10 0 10 10v30q0 10-10 10h-14l-14 12v-12H550q-10 0-10-10V86q0-10 10-10Z" fill="var(--mint)"/>
+  <text x="638" y="107" text-anchor="middle">Find “mint teas”</text>
+  <rect x="530" y="149" width="204" height="71" rx="12" class="card"/>
+  <g class="line">
+    <path d="M585 177h5c13 0 8 15-6 15M547 174h39q0 27-19 27t-20-27Z" fill="var(--mint)"/>
+    <ellipse cx="566.5" cy="174" rx="19.5" ry="4.5" fill="var(--gold)"/>
+    <path d="M559 166c3-10 14-10 14-10s-1 13-14 10Z" fill="var(--green)"/>
+    <path d="M545 202h44"/>
+  </g>
+  <text x="609" y="181" style="font-weight:600">Mint tea</text>
+  <text x="609" y="202" class="code accent">version 1</text>
+  <text x="128" y="264" text-anchor="middle">Save a note</text>
+  <text x="380" y="264" text-anchor="middle" class="code accent">library.sqlite3</text>
+  <text x="632" y="264" text-anchor="middle">Search over MCP</text>
 </svg>

@@ -1,39 +1,23 @@
 # Minerva
 
-> The Minerva names below are available from release 0.7.2. The 0.7.1 release and earlier use Lazar Library names.
+Minerva keeps versioned notes in a SQLite file you control. Save a note from your terminal, find it from your AI assistant, and read the original even after someone edits it.
 
-**Compatibility:** For at least one release, `lazar_library` imports, the `lazar-library` command and the `ghcr.io/mauricedesaxe/lazar-library` image remain available but are deprecated. Switch to `minerva`, `minerva` and `ghcr.io/mauricedesaxe/minerva`. The `LAZAR_LIBRARY_*` environment variables remain accepted; `MINERVA_*` takes precedence. Backup locations and prefixes stay unchanged.
+[Start locally](#start) · [Connect an assistant](docs/connect.md) · [Deploy on Railway](https://railway.com/deploy/minerva) · [Upgrade from Lazar Library](#upgrading-from-lazar-library)
 
-Minerva is a very lightweight, very searchable data store for any content or information you want to keep. It is a command-line tool and Python package: add your notes, get them back and search through them.
+<img src="docs/figures/overview.svg" width="760" alt="A terminal saves the note ‘Offer mint tea after dinner.’ Minerva keeps each version in library.sqlite3. An assistant searching for ‘mint teas’ over MCP finds the same note.">
 
-You can search by word for free, with no account. With a Gemini and a TurboPuffer account, you can also search by meaning. People use it from a shell. Scripts and AI agents can too, because records go in as JSON and answers come out as JSON.
+- **Search locally** from the command line or Python without an account. Scripts can send and receive JSON.
+- **Share one library** with [teammates and assistants over MCP](#share-it-with-other-computers-and-people). Optionally include [committed Markdown](#add-your-own-kinds-and-collections) and [approved moments from recordings](docs/captures.md) in search.
+- **[Search by meaning](#what-you-need)** with Gemini and TurboPuffer to find “mint tea” even when you ask for “herbal drinks”.
 
-<img src="docs/figures/overview.svg" width="760" alt="You, a script or an AI agent save notes into library.sqlite3 on your computer. A search by word reads them there. Search by meaning is optional: index sends what changed to Gemini, which turns text into numbers, and TurboPuffer finds the closest. A note comes back whole.">
-
-- **One file.** Your records live in SQLite, on your computer. Each edit keeps the version before it.
-- **Anything worth keeping.** Ideas, research, feedback, logs, or [kinds of your own](#add-your-own-kinds-and-collections).
-- **Safe to retry.** Sending the same save twice changes nothing, and an edit can refuse to overwrite a version you have not seen.
-- **Honest answers.** A search says which results the index has not caught up with, and names what it could not match.
-- **Alone or shared.** It is a tool for one person by default. [Serve it](#share-it-with-other-computers-and-people) and your other computers, your team and your agents use the same library over MCP.
-- **Yours to extend.** Add your own note kinds, collections and tables.
-
-## What you need
-
-- Python 3.12 and [uv](https://docs.astral.sh/uv/), on Linux or macOS.
-
-That is enough to save, read, list and search by word. To search by meaning, you also need:
-
-- A [Gemini API key](https://ai.google.dev/gemini-api/docs/api-key). Embedding costs $0.15 per million tokens. On the free tier, Google may use what you send to improve its products.
-- A [TurboPuffer account](https://turbopuffer.com/pricing). Its smallest plan has a monthly minimum of $16.
-
-To share it, install the `serve` extra. To [back it up](#back-it-up), you need a bucket in any storage that speaks S3.
-
-Prices are as of December 2026. `index` and a search by meaning send text to both services. `search --mode local` sends nothing anywhere.
+The install commands pin **v0.7.5**. [Source ingestion](#bring-in-source-documents) and the [Cloudflare D1 adapters](#move-a-library-between-stores) require `main`.
 
 ## Start
 
+On Linux or macOS, use [uv](https://docs.astral.sh/uv/) to install Minerva with Python 3.12:
+
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/minerva@v0.7.5
+uv tool install --python 3.12 git+https://github.com/mauricedesaxe/minerva@v0.7.5
 mkdir -p ~/library
 export MINERVA_DATA_DIR=~/library
 ```
@@ -53,7 +37,18 @@ JSON
 minerva search "mint teas" --mode local
 ```
 
-With both accounts, index it and find it by meaning:
+Look for `idea:mint-tea`, version `1`, in the JSON results. Run the same save again with the same request key and you still have one version.
+
+## What you need
+
+That’s all you need for local word search. To search by meaning, add:
+
+- A [Gemini API key](https://ai.google.dev/gemini-api/docs/api-key). Embedding costs $0.15 per million tokens. On the free tier, Google may use what you send to improve its products.
+- A [TurboPuffer account](https://turbopuffer.com/pricing). Its smallest plan has a monthly minimum of $16.
+
+Prices are as of December 2026. `index` sends changed content to the search services. A semantic search sends your question to Gemini and queries TurboPuffer. `search --mode local` contacts neither.
+
+With both accounts, index the note and search by meaning:
 
 ```sh
 export MINERVA_NAMESPACE=my-library
@@ -65,7 +60,7 @@ minerva index
 minerva search "herbal drinks in the evening"
 ```
 
-Give each store a namespace of its own. Rows are numbered from 1 in every store, so two stores in one namespace overwrite each other.
+Give each store its own namespace prefix. Minerva makes a namespace for each workspace and Git project under it. Sharing a prefix between stores can overwrite another store's index.
 
 ## How it works
 
@@ -79,7 +74,14 @@ Read an earlier version with `minerva get note idea:mint-tea --version 1`.
 
 ### Workspaces
 
-Every note is in one workspace, `shared` by default, and a key is unique inside it. `--workspace` narrows a read. Workspaces do not limit access yet ([more](docs/workspaces.md)).
+New notes go to `shared` unless you name a workspace. Two workspaces can each have an `idea:mint-tea`. If both do, `get` returns `ambiguous` unless you specify which one you mean:
+
+```sh
+minerva get note idea:mint-tea --workspace shared
+minerva search "mint teas" --mode local --workspace shared
+```
+
+Repeat `--workspace` to search several existing [workspaces](docs/workspaces.md). They filter results, not access. Moving a note moves its history too. Deleting it hides it from ordinary reads and searches but keeps its versions and reserves the key in that workspace.
 
 ### Searching by word or by meaning
 
@@ -116,13 +118,15 @@ A `local` search never uses that index, so everything it finds is `current`.
 
 ## Commands
 
+For `put` and `delete`, notes default to `shared`. Captures and sources (on `main`) require an explicit `--workspace`.
+
 | Command | What it does |
 | --- | --- |
-| `put --request-key KEY` | Saves the JSON record on stdin, in `shared` or `--workspace`, which a collection such as `capture` requires. The same key and record again changes nothing. `--expected-version` refuses it if someone else edited first. |
+| `put --request-key KEY` | Saves the JSON record on stdin. The same key and record again changes nothing. Use `--expected-version` to guard an edit. |
 | `get COLLECTION KEY` | Reads a record, or an earlier one with `--version`. `--workspace` picks one of several. |
-| `delete COLLECTION KEY --request-key KEY` | Deletes a record in `shared` or `--workspace`, which a collection such as `capture` requires. `get --version` still reads its versions. The same key again changes nothing. `--expected-version` refuses it if someone else edited first. |
+| `delete COLLECTION KEY --request-key KEY` | Deletes a record. Retries are safe. `--expected-version` refuses a delete after a newer edit. `get --version` still reads earlier versions. |
 | `list COLLECTION` | Pages by key. Narrow with `--tag`, `--since`, `--until` and `--workspace`. |
-| `search QUERY` | Finds records and Git files. Narrow with `--project`, `--kind`, `--status`, `--tag`, `--author`, `--since`, `--until` and `--workspace`. `--mode` picks the search, as below. |
+| `search QUERY` | Finds records and Git files. Narrow with `--collection`, `--project`, `--kind`, `--status`, `--tag`, `--author`, `--since`, `--until` and `--workspace`. `--mode` picks the search, as below. |
 | `index` | Sends what changed to the index. `--rebuild` sends every record again, as after a restore. `--workspace` narrows it. |
 | `note move COLLECTION KEY --from W --to W` | Moves a record between workspaces. |
 | `serve` | Shares the store over MCP. [More below](#share-it-with-other-computers-and-people). |
@@ -130,18 +134,20 @@ A `local` search never uses that index, so everything it finds is `current`.
 | `backup run` | Copies the store to S3 storage until you stop it. On macOS, `backup install` does it in the background. |
 | `backup status` | Names the last upload, and fails when it is late or new saves are not copied. |
 | `backup restore` | Rebuilds the store or, with `--target`, another file. [More below](#back-it-up). |
-| `ingest status` | Shows ingestion job counts by state, recent jobs and today's API spend. |
-| `ingest process` | Processes pending ingestion jobs via `--subscription codex\|gemini\|claude` (Route B, $0 API spend) or `--route a` (DailyBudget-capped API). |
+| `export --to-d1-sql FILE` | Writes the store as [portable SQL](#move-a-library-between-stores). Use a `.gz` suffix or `--gzip` to compress it. |
+| `import --from-sql FILE` | Reads plain or gzipped SQL into SQLite. Use `--target` to write a separate file. |
+| `ingest status` **(main)** | Shows recent [source jobs](#bring-in-source-documents), counts by state and today's API spend. |
+| `ingest process` **(main)** | Runs queued jobs with a subscription CLI or an API. Use `--workspace` and `--limit` to narrow a run. |
 
 ### Three ways to search
 
 | `--mode` | Matches | Needs | Reads |
 | --- | --- | --- | --- |
-| `semantic`, the default | Meaning and words | Gemini and TurboPuffer | The index, plus what waits for it |
+| `semantic`, the CLI default | Meaning and words | Gemini and TurboPuffer | The index, plus what waits for it |
 | `keyword` | Words | TurboPuffer | The index, plus what waits for it |
 | `local` | Words | No account | Your notes and Git files, as they are now |
 
-All three take the same filters and dates, and refuse an unknown project, kind or collection. The answer's `mode` says which one ran. A search never switches to another mode by itself.
+The MCP server defaults to `semantic` when both services are configured and `local` otherwise. All three modes take the same filters and dates, and refuse an unknown project, kind or collection. The answer's `mode` says which one ran. A search never switches to another mode by itself.
 
 `local` keeps a word index beside your store, in `library.sqlite3.words`. Each search first reads what was saved or deleted since the last one, by any program, so it finds every note saved before it began. A typical search takes about 20 ms over 10,000 notes of 300 words, and a tenth of a second over 100,000. Very common words can take ten times as long. The first search builds the index, which takes about one second for 10,000 notes and 12 for 100,000.
 
@@ -159,7 +165,7 @@ A note's key starts with its kind: `research`, `feedback`, `idea` or `progress_l
 
 ### Settings
 
-The command reads its settings from environment variables. Each part needs only its own.
+The command reads its settings from environment variables. For local word search, set only `MINERVA_DATA_DIR`. The `MINERVA_INGEST_*` settings apply only to [source processing on main](#bring-in-source-documents).
 
 | Variable | What it sets |
 | --- | --- |
@@ -185,28 +191,66 @@ A second store on one computer needs a backup folder of its own and, on macOS, a
 
 ## Share it with other computers and people
 
-One computer keeps the file and serves it over [MCP](https://modelcontextprotocol.io). Every other computer, person and agent uses it from there.
+One computer keeps the file and serves it over the [Model Context Protocol (MCP)](https://modelcontextprotocol.io). A note you save in one assistant is then searchable in another.
+
+**On Railway**, [deploy the template](https://railway.com/deploy/minerva) to your own account. The [template](railway-template.json) tracks `main` and keeps SQLite on a persistent volume. [Connect ChatGPT, Gemini CLI, Cursor, Claude, Codex or Executor](docs/connect.md) to the same HTTPS `/mcp` address using OAuth 2.1 or a personal token.
+
+**On your own computer**, set `MINERVA_DATA_DIR` as in [Start](#start) and install the `serve` extra:
 
 ```sh
-uv tool install "minerva[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.5"
+uv tool install --python 3.12 "minerva[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.5"
 minerva access add ada
 minerva access add research-bot --agent
 minerva serve
 ```
 
-`access add` prints a token once. Only a hash of it is kept, so nobody can look it up later.
+Only this computer can reach `http://127.0.0.1:8000/mcp`. A local client can also start `minerva serve --stdio` without a token. For other computers, use [an encrypted connection](docs/serving.md).
 
-The server listens at `http://127.0.0.1:8000/mcp`, which only this computer can reach.
+**Every caller can read, save and delete across all workspaces.** `access add` prints a personal token once. Use one per person or agent to distinguish saves by `saved_by`. Shared password sign-ins all use the same name. `access remove NAME` revokes the personal token and OAuth sessions issued through it.
 
-**Everyone with a token can read everything, and save to and delete from every collection.** There are no permissions yet, so give a token only to someone who may see it all.
+Version 0.7.5 exposes seven tools: `save`, `read`, `list`, `search`, `versions`, `delete` and `index_status`. On `main`, five [ingestion tools](#bring-in-source-documents) bring the total to twelve. See the [MCP Registry manifest](server.json) for the container, endpoint and settings, and [Glama metadata](glama.json) for maintainers.
 
-**One-click Railway deploy**, [this guide](docs/connect.md) deploys Minerva into your own Railway account with OAuth sign-in and connects ChatGPT, Gemini, Cursor, Claude, Codex and Executor.
-
-**For a company**, [this guide](docs/company.md) goes from an empty server to a library the whole team uses. It has a container image, backups, adding and removing people, and a restore to practise.
+**For a company**, follow the [container guide](docs/company.md) to add teammates and backups, then [practise a restore](docs/company-restore.md).
 
 **Done-for-you setup:** Minerva is source-available under [MITNC-1.0](LICENSE) and free to self-host. If you want a done-for-you deployment, assistant connection (ChatGPT, Gemini, Claude) and custom workflow skills, you can book the [$1,000 one-time setup](https://alexlazar.dev/minerva-setup/) ($0 ongoing fee from us).
 
-[Sharing the library](docs/serving.md) shows how to reach it from another computer, remove someone, limit what it costs, read Git files and keep it running.
+## Bring in source documents
+
+**On main**, a `source` record keeps the document you supply separate from what a model writes about it. Search its Markdown and properties by word as soon as it is saved, without waiting for a model.
+
+<img src="docs/figures/source.svg" width="760" alt="A file says to steep fresh mint for five minutes. Its words are searchable immediately. Optional processing keeps that text first and adds a summary labelled with the model and route.">
+
+In a [checkout of main](#work-on-it), have your MCP client start `uv run --extra serve minerva serve --stdio` with `MINERVA_DATA_DIR` set. Call `ingest_save` with:
+
+```json
+{
+  "workspace": "teahouse",
+  "request_key": "menu-1",
+  "title": "Tea menu",
+  "data": {
+    "provider": "file",
+    "external_id": "menu.md",
+    "source_revision": "1",
+    "body_markdown": "Steep fresh mint for five minutes."
+  }
+}
+```
+
+The key is `file:menu.md`. The provider (`file`, `web`, `notion`, `gdocs` or `obsidian`) identifies the origin. Your client supplies the text; a provider name alone does not fetch it. To save without queuing a job, pass `"enqueue": false` alongside `workspace`.
+
+From the same checkout and data directory:
+
+```sh
+uv run minerva search "steep" --collection source --workspace teahouse --mode local
+uv run minerva ingest status --workspace teahouse
+```
+
+If you want a summary, takeaways or extracted text, choose a route when you save. Processing sends source content to the chosen provider.
+
+- **Subscription (route `b`, default).** Run `uv run minerva ingest process --subscription codex` with a signed-in CLI. `gemini` and `claude` also work. This uses the subscription rather than a metered API.
+- **API (route `a`).** Set `"route": "a"` on `ingest_save`. A configured server processes these jobs in the background, or run `uv run minerva ingest process --route a`. The server shares its [daily API budget](docs/serving.md#what-it-costs) with indexing and search.
+
+An MCP client can also check `ingest_status`, list jobs with `ingest_pending`, claim one with `ingest_claim` and return its result with `ingest_submit`. Minerva refuses results for an older version of the source.
 
 ## Add your own kinds and collections
 
@@ -272,13 +316,32 @@ A [served](#share-it-with-other-computers-and-people) library names these rules 
 
 Your tables can share the file, with migrations of your own. [Adding your own tables](docs/own-tables.md) shows how.
 
+## Move a library between stores
+
+Export your SQLite library as SQL that Cloudflare D1 can load. To try the round trip without contacting Cloudflare or replacing your library, import it into a new SQLite file:
+
+```sh
+minerva export --to-d1-sql library.sql
+minerva import --from-sql library.sql --target copy.sqlite3
+```
+
+The export includes records, versions, tags and request history. It leaves out the server's credentials, spending and job queue. Protect the SQL like the original file.
+
+**On main**, Python apps can use the [D1 store](minerva/d1_store.py) with [FTS5 word search](minerva/d1_words.py). The [migrations](deploy/cloudflare/migrations) keep records in `MINERVA_DB` and [caller tokens and spending](minerva/d1_server.py) in a separate `MINERVA_SERVER_DB`. Run `sync_words` after importing records. These are adapters for applications, not a switch that points the CLI or Railway template at D1.
+
 ## Back it up
 
-Your records exist only in that one file, so copy it somewhere else as you work. `minerva backup` keeps a copy in any storage that speaks S3, and restores it. [Litestream](https://litestream.io) does the copying: it uploads each change within a second or two, and you can go back to any moment of the last 14 days. The first run downloads the pinned Litestream release and checks its hash.
+For continuous protection of a SQLite library, copy it somewhere else as you work. `minerva backup` keeps a copy in any storage that speaks S3, and restores it. [Litestream](https://litestream.io) does the copying: it uploads each change within a second or two, and you can go back to any moment of the last 14 days. The first run downloads the pinned Litestream release and checks its hash.
 
 [Backing it up](docs/backup.md) shows how to name your storage, keep the backup running, try a restore, restore for real, and back up from your own program.
 
+## Upgrading from Lazar Library
+
+Starting with 0.7.2, use `minerva` for both the Python import and the command, and `ghcr.io/mauricedesaxe/minerva` for the image. The `lazar_library` import, `lazar-library` command and `ghcr.io/mauricedesaxe/lazar-library` image remain available but are deprecated. `MINERVA_*` settings take precedence over their `LAZAR_LIBRARY_*` equivalents. Backup locations and prefixes are unchanged.
+
 ## Work on it
+
+From the root of a checkout, install the locked dependencies and run the checks:
 
 ```sh
 uv sync --locked --all-extras
