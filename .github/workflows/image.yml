@@ -65,3 +65,34 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "io.modelcontextprotocol.server.name=io.github.mauricedesaxe/minerva" \
             --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+
+  publish-mcpb:
+    name: Build and attach minerva.mcpb
+    if: github.ref_type == 'tag'
+    needs: guide
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check that the tag is the package's version
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
+      - name: Build deterministic minerva.mcpb bundle
+        run: |
+          python3 tools/build_mcpb.py --output dist/minerva.mcpb --sha256-out dist/minerva.mcpb.sha256
+          python3 tools/build_mcpb.py --output dist/minerva-check.mcpb
+          cmp -s dist/minerva.mcpb dist/minerva-check.mcpb
+          rm -f dist/minerva-check.mcpb
+          cat dist/minerva.mcpb.sha256
+      - name: Attach minerva.mcpb to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/minerva.mcpb dist/minerva.mcpb.sha256 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --generate-notes dist/minerva.mcpb dist/minerva.mcpb.sha256
+          fi

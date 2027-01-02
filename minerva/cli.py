@@ -498,7 +498,7 @@ def main(
         asked = verb.model_validate(given)
     except ValidationError as error:
         return _refuse(problems(error))
-    settings = read_settings()
+    settings = read_settings(allow_default_data_dir=isinstance(asked, Serve) and asked.init)
     if isinstance(settings, Failure):
         return _refuse(settings.failure())
     host = Host(library or Library(), settings.unwrap(), providers)

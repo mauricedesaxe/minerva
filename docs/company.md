@@ -26,7 +26,7 @@ Run every later command in that folder. Save this in it as `compose.yaml`:
 ```yaml compose.yaml
 services:
   library:
-    image: ghcr.io/mauricedesaxe/minerva:0.7.5
+    image: ghcr.io/mauricedesaxe/minerva:0.7.6
     restart: unless-stopped
     stop_grace_period: 1m
     env_file: library.env
@@ -222,12 +222,14 @@ export LIBRARY_TOKEN=lzl_...
 
 If Cursor was opened from the dock or a menu, it may not see the variable. Then use OAuth or put the token itself in the file.
 
-**Claude (web, desktop, mobile, and Claude Code).** On the web or mobile, open Settings → Connectors → Add custom connector with `https://YOUR-DOMAIN/mcp` and sign in via OAuth. In Claude Code, run:
+**Claude (web, desktop, mobile, and Claude Code).** On the web or mobile, open Settings → Connectors → Add custom connector with `https://YOUR-DOMAIN/mcp` and sign in via OAuth, or register it from a terminal with `claude mcp add --web minerva https://YOUR-DOMAIN/mcp`. In Claude Code, install the plugin and skill in one step with `claude plugin install minerva --marketplace mauricedesaxe/minerva` (prompting for your `/mcp` URL), or add the MCP server with a fixed token:
 
 ```sh
 claude mcp add --scope user --transport http library https://YOUR-DOMAIN/mcp \
   --header 'Authorization: Bearer ${LIBRARY_TOKEN}'
 ```
+
+For a single-person local SQLite store in Claude Desktop without a company server, open `minerva.mcpb` from the latest GitHub Release.
 
 **Codex.** Run this once:
 
@@ -403,7 +405,7 @@ printf %s "$S3_SECRET_ACCESS_KEY" | railway variable set --skip-deploys --stdin 
 Start it, and give it an address. `railway environment edit` asks whether to apply the change now, so answer yes:
 
 ```sh railway
-railway environment edit --service-config library source.image ghcr.io/mauricedesaxe/minerva:0.7.5
+railway environment edit --service-config library source.image ghcr.io/mauricedesaxe/minerva:0.7.6
 railway domain --port 8000
 ```
 
@@ -441,7 +443,7 @@ After either restore, open the library's address with `/health` at its end. If y
 To search Git files on Railway, deploy an image of your own. Put this `Dockerfile` beside `library.py` and run `railway up` in that folder in place of naming the image:
 
 ```dockerfile
-FROM ghcr.io/mauricedesaxe/minerva:0.7.5
+FROM ghcr.io/mauricedesaxe/minerva:0.7.6
 COPY --chmod=755 library.py /usr/local/bin/minerva
 ```
 

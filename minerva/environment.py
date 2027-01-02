@@ -72,9 +72,27 @@ class Settings(BaseModel):  # type: ignore[explicit-any]  # Pydantic exposes Any
     turbopuffer_region: _Text | None = Field(default=None, alias="TURBOPUFFER_REGION")
 
 
-def read_settings() -> Result[Settings, str]:
+def default_data_dir(*, platform: str | None = None) -> Path:
+    """Default local data folder used only by `minerva serve --init` when MINERVA_DATA_DIR is unset."""
+    current = sys.platform if platform is None else platform
+    home = Path.home()
+    if current == "darwin":
+        return home / "Library/Application Support/minerva"
+    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+    base = Path(xdg) if xdg else home / ".local/share"
+    return base.absolute() / "minerva"
+
+
+def read_settings(*, allow_default_data_dir: bool = False) -> Result[Settings, str]:
+    given = _given()
+    if (
+        allow_default_data_dir
+        and "MINERVA_DATA_DIR" not in given
+        and "LAZAR_LIBRARY_DATA_DIR" not in given
+    ):
+        given = {**given, "MINERVA_DATA_DIR": str(default_data_dir())}
     try:
-        return Success(Settings.model_validate(_given()))
+        return Success(Settings.model_validate(given))
     except ValidationError as error:
         missing = sorted(str(item["loc"][0]) for item in error.errors())
         return Failure("; ".join(f"set {name}" for name in missing))

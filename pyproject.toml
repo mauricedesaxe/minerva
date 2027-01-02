@@ -1,6 +1,6 @@
 [project]
 name = "minerva"
-version = "0.7.5"
+version = "0.7.6"
 description = "Versioned notes and records in one SQLite file, found by word with SQLite, or by meaning with Gemini embeddings and TurboPuffer."
 readme = "README.md"
 license = "LicenseRef-MITNC-1.0"

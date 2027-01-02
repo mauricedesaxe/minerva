@@ -1,0 +1,27 @@
+{
+  "name": "minerva",
+  "version": "0.7.6",
+  "description": "Connect Claude Code to your hosted Minerva library over Streamable HTTP MCP with OAuth 2.1 sign-in and the Minerva agent skill.",
+  "author": {
+    "name": "mauricedesaxe",
+    "url": "https://github.com/mauricedesaxe"
+  },
+  "homepage": "https://github.com/mauricedesaxe/minerva",
+  "repository": "https://github.com/mauricedesaxe/minerva",
+  "license": "LicenseRef-MITNC-1.0",
+  "keywords": ["memory", "notes", "mcp", "minerva", "knowledge"],
+  "userConfig": {
+    "server_url": {
+      "title": "Minerva MCP URL",
+      "description": "Your hosted Minerva Streamable HTTP endpoint ending in /mcp (for example https://your-app.up.railway.app/mcp).",
+      "type": "string",
+      "sensitive": false
+    }
+  },
+  "mcpServers": {
+    "minerva": {
+      "type": "http",
+      "url": "${user_config.server_url}"
+    }
+  }
+}
