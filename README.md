@@ -118,9 +118,9 @@ A `local` search never uses that index, so everything it finds is `current`.
 
 | Command | What it does |
 | --- | --- |
-| `put --request-key KEY` | Saves the JSON record on stdin, in `shared` or `--workspace`. The same key and record again changes nothing. `--expected-version` refuses it if someone else edited first. |
+| `put --request-key KEY` | Saves the JSON record on stdin, in `shared` or `--workspace`, which a collection such as `capture` requires. The same key and record again changes nothing. `--expected-version` refuses it if someone else edited first. |
 | `get COLLECTION KEY` | Reads a record, or an earlier one with `--version`. `--workspace` picks one of several. |
-| `delete COLLECTION KEY --request-key KEY` | Deletes a record in `shared` or `--workspace`. `get --version` still reads its versions. The same key again changes nothing. `--expected-version` refuses it if someone else edited first. |
+| `delete COLLECTION KEY --request-key KEY` | Deletes a record in `shared` or `--workspace`, which a collection such as `capture` requires. `get --version` still reads its versions. The same key again changes nothing. `--expected-version` refuses it if someone else edited first. |
 | `list COLLECTION` | Pages by key. Narrow with `--tag`, `--since`, `--until` and `--workspace`. |
 | `search QUERY` | Finds records and Git files. Narrow with `--project`, `--kind`, `--status`, `--tag`, `--author`, `--since`, `--until` and `--workspace`. `--mode` picks the search, as below. |
 | `index` | Sends what changed to the index. `--rebuild` sends every record again, as after a restore. `--workspace` narrows it. |
@@ -250,6 +250,10 @@ To use the library from your own code, open `LIBRARY.session(data_dir)`. Then us
 `note_fields` is optional. Here every note must give `data.project`, `data.status` and `data.effective_on`, the day it holds from, and its project must be `teahouse` or `shared`. A save that lacks one, or names another project in `data.project` or a `project:` tag, is refused with `invalid_data` or `refused`, and nothing is written. Leave out `projects` to take any project name, and name in `required` only the fields you want.
 
 A [served](#share-it-with-other-computers-and-people) library names these rules in its `save` tool, so agents see them before they save. Notes saved before you required a field keep their versions, and their next edit needs it. A search for a registered project works before any note names it.
+
+### Keep captures of screenshots and recordings
+
+`Library(extra=(CAPTURES,))`, from `minerva.captures`, turns on a `capture` collection for the approved moments of screenshots and recordings, with their speech, on-screen text, notes and AI descriptions searchable beside your notes. [Captures](docs/captures.md) shows what one holds.
 
 ### Add your own tables
 

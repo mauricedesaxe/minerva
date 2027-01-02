@@ -28,7 +28,7 @@ Then give the address and the token to your MCP client. Many read a file like th
 
 The server has seven tools: `save`, `delete`, `read`, `list`, `search`, `versions` and `index_status`. `GET /health` answers `{"status": "ok"}` without a token, and says nothing else.
 
-`save` and `delete` take a `workspace`, `shared` by default. `read`, `versions` and `list` take one to say which workspace to read, and `search` takes a list of `workspaces`. Each result names its record's workspace, and each Git result the workspaces its project names, or none when every search reads it. [Workspaces](../README.md#workspaces) do not limit access yet: every token reaches every workspace.
+`save` and `delete` take a `workspace`, `shared` by default unless its collection needs one named, as [captures](captures.md) do. `read`, `versions` and `list` take one to say which workspace to read, and `search` takes a list of `workspaces`. Each result names its record's workspace, and each Git result the workspaces its project names, or none when every search reads it. [Workspaces](../README.md#workspaces) do not limit access yet: every token reaches every workspace.
 
 A deleted record leaves `read`, `list`, `search` and the index, and its key cannot be saved again in that workspace. Its versions are kept, so `read` with a `version` still shows each. The delete's answer is the record one version later, with `deleted_at`. `delete` takes an `expected_version` as `save` does, and a collection that guards every save needs it.
 

@@ -38,7 +38,7 @@ from minerva.store_records import (
     list_records,
     next_fields,
 )
-from minerva.workspaces import SHARED, Workspace
+from minerva.workspaces import Workspace
 
 if TYPE_CHECKING:
     from minerva.backup import Dependencies as BackupDependencies
@@ -66,7 +66,7 @@ class Verb(BaseModel):
 class Put(Verb):
     request_key: str = Field(min_length=1, max_length=200)
     expected_version: int | None = Field(default=None, ge=0)
-    workspace: Workspace = SHARED
+    workspace: Workspace | None = None
 
     @override
     def run(self, host: Host) -> Result[object, str]:
@@ -93,7 +93,7 @@ class Delete(Verb):
     key: str
     request_key: str = Field(min_length=1, max_length=200)
     expected_version: int | None = Field(default=None, ge=1)
-    workspace: Workspace = SHARED
+    workspace: Workspace | None = None
 
     @override
     def run(self, host: Host) -> Result[object, str]:
