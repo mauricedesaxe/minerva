@@ -1,6 +1,6 @@
 # Minerva
 
-> The Minerva names below are available in the next release, 0.7.2. The 0.7.1 release still uses Lazar Library names.
+> The Minerva names below are available from release 0.7.2. The 0.7.1 release and earlier use Lazar Library names.
 
 **Compatibility:** For at least one release, `lazar_library` imports, the `lazar-library` command and the `ghcr.io/mauricedesaxe/lazar-library` image remain available but are deprecated. Switch to `minerva`, `minerva` and `ghcr.io/mauricedesaxe/minerva`. The `LAZAR_LIBRARY_*` environment variables remain accepted; `MINERVA_*` takes precedence. Backup locations and prefixes stay unchanged.
 
@@ -33,7 +33,7 @@ Prices are as of December 2026. `index` and a search by meaning send text to bot
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/minerva@v0.7.2
+uv tool install git+https://github.com/mauricedesaxe/minerva@v0.7.3
 mkdir -p ~/library
 export MINERVA_DATA_DIR=~/library
 ```
@@ -179,7 +179,7 @@ A second store on one computer needs a backup folder of its own and, on macOS, a
 One computer keeps the file and serves it over [MCP](https://modelcontextprotocol.io). Every other computer, person and agent uses it from there.
 
 ```sh
-uv tool install "minerva[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.2"
+uv tool install "minerva[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.3"
 minerva access add ada
 minerva access add research-bot --agent
 minerva serve
