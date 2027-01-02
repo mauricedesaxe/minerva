@@ -4,7 +4,9 @@ Run your own private Minerva library in your own Railway account, then connect w
 
 ## 1. Deploy Minerva to Railway
 
-Deploy Minerva using the Railway template configuration in [`railway-template.json`](../railway-template.json). It configures:
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/minerva)
+
+Click **Deploy on Railway** above (configured from [`railway-template.json`](../railway-template.json)) to deploy Minerva in your own Railway account. The template configures:
 
 - A persistent volume mounted at `/data` for `library.sqlite3`
 - `RAILWAY_RUN_UID=0` (required because Railway mounts persistent volumes owned by root)
