@@ -3,7 +3,7 @@
   "name": "io.github.mauricedesaxe/minerva",
   "title": "Minerva",
   "description": "Versioned SQLite notes and Git Markdown search over Streamable HTTP MCP with OAuth 2.1 sign-in.",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "websiteUrl": "https://github.com/mauricedesaxe/minerva/blob/main/docs/connect.md",
   "repository": {
     "url": "https://github.com/mauricedesaxe/minerva",
@@ -13,8 +13,8 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/mauricedesaxe/minerva:0.7.4",
-      "version": "0.7.4",
+      "identifier": "ghcr.io/mauricedesaxe/minerva:0.7.5",
+      "version": "0.7.5",
       "runtimeHint": "docker",
       "transport": {
         "type": "streamable-http",

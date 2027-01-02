@@ -26,7 +26,7 @@ Run every later command in that folder. Save this in it as `compose.yaml`:
 ```yaml compose.yaml
 services:
   library:
-    image: ghcr.io/mauricedesaxe/minerva:0.7.4
+    image: ghcr.io/mauricedesaxe/minerva:0.7.5
     restart: unless-stopped
     stop_grace_period: 1m
     env_file: library.env
@@ -403,7 +403,7 @@ printf %s "$S3_SECRET_ACCESS_KEY" | railway variable set --skip-deploys --stdin 
 Start it, and give it an address. `railway environment edit` asks whether to apply the change now, so answer yes:
 
 ```sh railway
-railway environment edit --service-config library source.image ghcr.io/mauricedesaxe/minerva:0.7.4
+railway environment edit --service-config library source.image ghcr.io/mauricedesaxe/minerva:0.7.5
 railway domain --port 8000
 ```
 
@@ -441,7 +441,7 @@ After either restore, open the library's address with `/health` at its end. If y
 To search Git files on Railway, deploy an image of your own. Put this `Dockerfile` beside `library.py` and run `railway up` in that folder in place of naming the image:
 
 ```dockerfile
-FROM ghcr.io/mauricedesaxe/minerva:0.7.4
+FROM ghcr.io/mauricedesaxe/minerva:0.7.5
 COPY --chmod=755 library.py /usr/local/bin/minerva
 ```
 
