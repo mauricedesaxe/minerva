@@ -204,6 +204,8 @@ The server listens at `http://127.0.0.1:8000/mcp`, which only this computer can 
 
 **For a company**, [this guide](docs/company.md) goes from an empty server to a library the whole team uses. It has a container image, backups, adding and removing people, and a restore to practise.
 
+**Done-for-you setup:** Minerva is source-available under [MITNC-1.0](LICENSE) and free to self-host. If you want a done-for-you deployment, assistant connection (ChatGPT, Gemini, Claude) and custom workflow skills, you can book the [$1,000 one-time setup](https://alexlazar.dev/minerva-setup/) ($0 ongoing fee from us).
+
 [Sharing the library](docs/serving.md) shows how to reach it from another computer, remove someone, limit what it costs, read Git files and keep it running.
 
 ## Add your own kinds and collections
