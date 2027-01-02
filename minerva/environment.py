@@ -124,6 +124,56 @@ def read_backup_settings() -> Result[BackupSettings, str]:
         return Failure("; ".join(f"{item['loc'][0]}: {item['msg']}" for item in error.errors()))
 
 
+def _not_local(name: str) -> str:
+    if name == "local":
+        raise PydanticCustomError("reserved", "this name stands for the store's own computer")
+    return name
+
+
+_OwnerName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, pattern=r"^[a-z0-9]+(?:[.-][a-z0-9]+)*$", max_length=60
+    ),
+    AfterValidator(_not_local),
+]
+_OAuthPassword = Annotated[str, StringConstraints(strip_whitespace=True, min_length=12)]
+
+
+class OAuthSettings(BaseModel):
+    """Optional OAuth 2.1 settings for browser-based MCP sign-in."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        extra="ignore", frozen=True, hide_input_in_errors=True
+    )
+
+    public_url: _Endpoint | None = Field(default=None, alias="MINERVA_PUBLIC_URL")
+    railway_public_domain: _Name | None = Field(default=None, alias="RAILWAY_PUBLIC_DOMAIN")
+    password: _OAuthPassword | None = Field(
+        default=None, alias="MINERVA_OAUTH_PASSWORD", repr=False
+    )
+    owner: _OwnerName = Field(default="owner", alias="MINERVA_OAUTH_OWNER")
+
+    @property
+    def effective_public_url(self) -> str | None:
+        if self.public_url is not None:
+            return self.public_url
+        if self.railway_public_domain is not None:
+            return f"https://{self.railway_public_domain}"
+        return None
+
+    @property
+    def password_signin_enabled(self) -> bool:
+        return self.effective_public_url is not None and self.password is not None
+
+
+def read_oauth_settings() -> Result[OAuthSettings, str]:
+    try:
+        return Success(OAuthSettings.model_validate(_given()))
+    except ValidationError as error:
+        return Failure("; ".join(f"{item['loc'][0]}: {item['msg']}" for item in error.errors()))
+
+
 def inherited_with(added: Mapping[str, str]) -> dict[str, str]:
     """The environment for a program this one starts."""
     return {**os.environ, **added}

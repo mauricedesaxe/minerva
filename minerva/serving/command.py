@@ -6,7 +6,7 @@ from importlib.util import find_spec
 
 from returns.result import Failure, Result, Success
 
-from minerva.environment import Settings
+from minerva.environment import Settings, read_oauth_settings
 from minerva.library import Library
 from minerva.providers import Providers
 from minerva.serving import callers
@@ -20,15 +20,21 @@ def serve(
     """Runs until it is stopped. Over stdio, stdout carries the protocol, so it prints nothing."""
     if find_spec("fastmcp") is None:
         return Failure("serve needs the `serve` extra: install `minerva[serve]`")
+    oauth_result = read_oauth_settings()
+    if isinstance(oauth_result, Failure):
+        return oauth_result
+    oauth = oauth_result.unwrap()
     import uvicorn
 
     from minerva.serving.server import create_app, create_server
 
-    known = callers.anyone_may_call(beside(settings.data_dir, library.db_file))
+    known = callers.anyone_may_call(beside(settings.data_dir, library.db_file)) or (
+        oauth.password_signin_enabled
+    )
     if not (options.stdio or options.only_this_computer or known):
         return Failure(
             f"nobody has a token yet, so {options.host} stays closed. Add someone with "
-            + "`minerva access add NAME` first"
+            + "`minerva access add NAME` first, or set MINERVA_PUBLIC_URL and MINERVA_OAUTH_PASSWORD"
         )
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     # Upgrades an older store, or refuses it, before anyone can call.
@@ -46,7 +52,7 @@ def serve(
             + "`minerva access add NAME`. A running server knows them at once.\n"
         )
     uvicorn.run(
-        create_app(library, settings, limits=limits, providers=providers),
+        create_app(library, settings, limits=limits, providers=providers, oauth=oauth),
         host=options.host,
         port=options.port,
         lifespan="on",

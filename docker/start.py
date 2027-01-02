@@ -55,7 +55,19 @@ class Stop:
             time.sleep(TICK_SECONDS)
 
 
+def _oauth_password_configured() -> bool:
+    has_password = bool(os.environ.get("MINERVA_OAUTH_PASSWORD", "").strip())
+    has_url = bool(
+        (
+            os.environ.get("MINERVA_PUBLIC_URL") or os.environ.get("RAILWAY_PUBLIC_DOMAIN") or ""
+        ).strip()
+    )
+    return has_password and has_url
+
+
 def _someone_may_call() -> bool:
+    if _oauth_password_configured():
+        return True
     asked = subprocess.run(  # noqa: S603  # The command beside this one, with fixed arguments.
         [COMMAND, "access", "list"], stdout=subprocess.PIPE, check=True
     )
@@ -142,8 +154,12 @@ def main(options: list[str]) -> int:
         return 1
     if stop.asked:
         return 0
+    port_args: list[str] = []
+    port = os.environ.get("PORT", "").strip()
+    if port and "--port" not in options and not any(opt.startswith("--port=") for opt in options):
+        port_args = ["--port", port]
     server = subprocess.Popen(  # noqa: S603  # The options are the container's own command.
-        [COMMAND, "serve", "--host", "0.0.0.0", *options]  # noqa: S104  # Docker decides who reaches it.
+        [COMMAND, "serve", "--host", "0.0.0.0", *port_args, *options]  # noqa: S104  # Docker decides who reaches it.
     )
     backup = Backup()
     while server.poll() is None and not stop.asked:
