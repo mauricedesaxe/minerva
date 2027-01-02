@@ -206,10 +206,11 @@ def _add_tools(server: FastMCP[None], tools: Tools) -> None:
 def _guide(collection: Collection) -> str:
     schema = json.dumps(collection.model.model_json_schema(), separators=(",", ":"))
     guarded = " Every save and delete needs expected_version." if collection.guarded else ""
+    named = " Every save and delete names its workspace." if collection.needs_workspace else ""
     rules = " ".join(collection.rules)
     return (
         f"`{collection.name}`: {collection.description}. Its keys match "
-        + f"`{collection.key_pattern}`.{guarded} {rules} `data` follows {schema}"
+        + f"`{collection.key_pattern}`.{guarded}{named} {rules} `data` follows {schema}"
     )
 
 

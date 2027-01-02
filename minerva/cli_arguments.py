@@ -20,7 +20,10 @@ def parser() -> argparse.ArgumentParser:
         "--request-key", required=True, help="a repeat with the same key and record changes nothing"
     )
     _ = put.add_argument("--expected-version", help="the version this replaces; 0 for a new record")
-    _ = put.add_argument("--workspace", help="where it lives; shared by default")
+    _ = put.add_argument(
+        "--workspace",
+        help="where it lives; shared by default, unless its collection needs one named",
+    )
 
     read = verb("get", "read one record")
     _ = read.add_argument("collection")
@@ -35,7 +38,10 @@ def parser() -> argparse.ArgumentParser:
         "--request-key", required=True, help="a repeat with the same key changes nothing"
     )
     _ = removing.add_argument("--expected-version", help="the version you read")
-    _ = removing.add_argument("--workspace", help="where it lives; shared by default")
+    _ = removing.add_argument(
+        "--workspace",
+        help="where it lives; shared by default, unless its collection needs one named",
+    )
 
     listing = verb("list", "page through a collection by key")
     _ = listing.add_argument("collection")

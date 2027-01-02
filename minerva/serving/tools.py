@@ -40,7 +40,7 @@ from minerva.store_records import (
     versions,
 )
 from minerva.vectors import SearchIndex
-from minerva.workspaces import SHARED, Workspace
+from minerva.workspaces import Workspace
 
 _LOG = logging.getLogger(__name__)
 
@@ -127,8 +127,12 @@ class Tools:
         occurred_at: AwareDatetime | None = None,
         own: Annotated[bool, Field(description="The library's owner wrote the content.")] = False,
         workspace: Annotated[
-            Workspace, Field(description="Where the record lives. A key is unique inside it.")
-        ] = SHARED,
+            Workspace | None,
+            Field(
+                description="Where the record lives. `shared` by default, unless its collection "
+                + "needs one named, as captures do. A key is unique inside it."
+            ),
+        ] = None,
     ) -> dict[str, JsonValue]:
         with _call() as caller:
             try:
@@ -167,7 +171,7 @@ class Tools:
         request_key: str,
         expected_version: int | None,
         caller: str,
-        workspace: str,
+        workspace: str | None,
     ) -> dict[str, JsonValue]:
         with self.library.session(self.data_dir) as session:
             saved = put_record(
@@ -192,7 +196,13 @@ class Tools:
         expected_version: Annotated[
             int | None, Field(ge=1, description="The version you read, so a newer edit is kept.")
         ] = None,
-        workspace: Annotated[Workspace, Field(description="Where the record lives.")] = SHARED,
+        workspace: Annotated[
+            Workspace | None,
+            Field(
+                description="Where the record lives. `shared` by default, unless its collection "
+                + "needs one named, as captures do."
+            ),
+        ] = None,
     ) -> dict[str, JsonValue]:
         with _call() as caller:
 

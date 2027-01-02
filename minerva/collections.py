@@ -32,6 +32,8 @@ class Collection:
     searchable: bool = True
     guarded: bool = False
     """Every write must name the version it replaces."""
+    needs_workspace: bool = False
+    """Every write must name its workspace, rather than fall into `shared`."""
     tags: tuple[str, ...] = ()
     """The tag forms its records carry, for a guide."""
     rules: tuple[str, ...] = ()
@@ -42,6 +44,8 @@ class Collection:
     """Why the caller's own tags are refused, or None."""
     derive_tags: Callable[[RecordInput, Data], tuple[tuple[str, ...], list[str]]] | None = None
     """The tag prefixes the typed data owns, and the tags it sets for them."""
+    write_text: Callable[[RecordInput, Data], Result[str, str]] | None = None
+    """The text a save writes from the typed data, or why it refuses the record."""
 
     def validate(self, data: Data) -> Result[Data, str]:
         try:
