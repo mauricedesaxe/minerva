@@ -170,6 +170,44 @@ def test_a_stop_while_it_waits_ends_it_with_nothing_started(start: Start, caller
     assert run.happened() == []
 
 
+def test_oauth_password_starts_without_a_token_and_passes_railway_port(tmp_path: Path) -> None:
+    command = tmp_path / "minerva"
+    args_file = tmp_path / "serve-args"
+    _ = command.write_text(
+        "#!/bin/sh\n"
+        'case "$1 $2" in\n'
+        '  "access list") echo \'{"callers": []}\' ;;\n'
+        '  "serve "*) echo "$@" > "$ARGS_FILE"; trap "exit 0" TERM; while :; do sleep 0.05; done ;;\n'
+        "esac\n"
+    )
+    command.chmod(0o755)
+    process = subprocess.Popen(  # noqa: S603  # The image's own program, a stand-in command.
+        [sys.executable, "-c", START],
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "PYTHONPATH": str(DOCKER),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "ARGS_FILE": str(args_file),
+            "MINERVA_OAUTH_PASSWORD": "test-password",
+            "RAILWAY_PUBLIC_DOMAIN": "minerva.up.railway.app",
+            "PORT": "9123",
+        },
+        start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while not args_file.is_file():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        assert "--port 9123" in args_file.read_text()
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=10) == 0
+    finally:
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        _ = process.wait()
+
+
 def test_the_backup_ends_after_the_server_when_the_container_stops(start: Start) -> None:
     run = start(callers=SOMEONE, storage=True)
     run.until("server began")

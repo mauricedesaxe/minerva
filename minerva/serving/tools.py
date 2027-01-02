@@ -83,7 +83,10 @@ def _caller() -> str:
     refused here too. Over stdio the caller already runs on the store's own computer."""
     token = get_access_token()
     if token is not None:
-        return token.client_id
+        caller = token.claims.get("caller") if token.claims else None
+        if isinstance(caller, str) and caller:
+            return caller
+        return token.original_client_id or token.client_id
     try:
         _ = get_http_request()
     except RuntimeError:

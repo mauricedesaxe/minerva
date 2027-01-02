@@ -3,7 +3,7 @@ does in the background."""
 
 import json
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 from pathlib import Path
@@ -11,7 +11,7 @@ from typing import override
 
 from anyio import CapacityLimiter, to_thread
 from fastmcp import FastMCP
-from fastmcp.server.auth import AccessToken, TokenVerifier
+from fastmcp.server.auth import AccessToken, AuthProvider, MultiAuth, TokenVerifier
 from fastmcp.server.http import StarletteWithLifespan
 from returns.result import Success
 from sqlalchemy.exc import DBAPIError
@@ -19,13 +19,14 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from minerva.collections import Collection
-from minerva.environment import Settings
+from minerva.environment import OAuthSettings, Settings
 from minerva.library import Library
 from minerva.namespace import Namespaces
 from minerva.providers import PROVIDERS, Providers, connect
 from minerva.serving.background import Background, Indexing
 from minerva.serving.callers import holder
 from minerva.serving.clones import Clones
+from minerva.serving.oauth import MinervaOAuthProvider
 from minerva.serving.options import Limits
 from minerva.serving.server_file import ServerFile, beside
 from minerva.serving.spending import DailyBudget
@@ -57,7 +58,42 @@ class Tokens(TokenVerifier):
         except StoreUnavailable:
             _LOG.exception("A token could not be checked, so the call was refused.")
             return None
-        return None if name is None else AccessToken(token=token, client_id=name, scopes=[])
+        return (
+            None
+            if name is None
+            else AccessToken(
+                token=token,
+                client_id=name,
+                scopes=[],
+                subject=name,
+                claims={"caller": name},
+            )
+        )
+
+
+def _build_auth(
+    file: ServerFile, oauth: OAuthSettings | None, *, now: Callable[[], int] | None = None
+) -> AuthProvider:
+    tokens = Tokens(file)
+    if oauth is None or oauth.effective_public_url is None:
+        return tokens
+    provider = (
+        MinervaOAuthProvider(
+            file,
+            base_url=oauth.effective_public_url,
+            password=oauth.password,
+            owner=oauth.owner,
+        )
+        if now is None
+        else MinervaOAuthProvider(
+            file,
+            base_url=oauth.effective_public_url,
+            password=oauth.password,
+            owner=oauth.owner,
+            now=now,
+        )
+    )
+    return MultiAuth(server=provider, verifiers={"tokens": tokens})
 
 
 def create_server(
@@ -66,6 +102,8 @@ def create_server(
     *,
     limits: Limits | None = None,
     providers: Providers = PROVIDERS,
+    oauth: OAuthSettings | None = None,
+    now: Callable[[], int] | None = None,
 ) -> FastMCP[None]:
     """The server for `run(transport="stdio")`, which asks for no token, since whoever starts it can
     read the file. Over HTTP, serve `create_app` instead."""
@@ -100,7 +138,7 @@ def create_server(
         "minerva",
         instructions=_INSTRUCTIONS,
         version=version("minerva"),
-        auth=Tokens(file),
+        auth=_build_auth(file, oauth, now=now),
         lifespan=lifespan,
         mask_error_details=True,
     )
@@ -114,13 +152,17 @@ def create_app(
     *,
     limits: Limits | None = None,
     providers: Providers = PROVIDERS,
+    oauth: OAuthSettings | None = None,
+    now: Callable[[], int] | None = None,
 ) -> StarletteWithLifespan:
     """The server at /mcp, and /health beside it, as a web app for the command and for a host that has its own library.
     Each option that guards it is given here, because FastMCP would read one left out from
     `FASTMCP_*` variables. A token is checked on every request, never once per session. Host names
     are not checked, since a proxy such as `tailscale serve` passes on its own, and a page in a
     browser that got past them would still have no token."""
-    server = create_server(library, settings, limits=limits, providers=providers)
+    server = create_server(
+        library, settings, limits=limits, providers=providers, oauth=oauth, now=now
+    )
     _add_health(server, library, data_dir=settings.data_dir)
     return server.http_app(
         path="/mcp",
