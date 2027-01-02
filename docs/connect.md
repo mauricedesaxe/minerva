@@ -109,7 +109,7 @@ codex mcp add minerva --url https://YOUR-APP.up.railway.app/mcp --bearer-token-e
 1. In Executor, click **Add app → From an MCP server**.
 2. Enter `Minerva` as the app name and `https://YOUR-APP.up.railway.app/mcp` as the MCP server URL, then click **Add app**.
 3. On the app's **Accounts** tab, click **Connect new account**, then **Connect Minerva**.
-4. When Minerva's sign-in page opens, enter your `MINERVA_OAUTH_PASSWORD`, or a personal `lzl_...` token so saves carry your own name, and click **Approve and connect**. The account shows **Working**, and the app lists Minerva's seven tools.
+4. When Minerva's sign-in page opens, enter your `MINERVA_OAUTH_PASSWORD`, or a personal `lzl_...` token so saves carry your own name, and click **Approve and connect**. The account shows **Working**, and the app lists Minerva's twelve tools: `save`, `read`, `list`, `search`, `versions`, `delete`, `index_status`, and the five ingestion tools `ingest_save`, `ingest_pending`, `ingest_claim`, `ingest_submit` and `ingest_status`.
 
 Agents then call Minerva from `executor execute`. Each call names the Executor account it goes through; `executor search minerva` prints each tool's input with your account's `accountId`:
 
@@ -119,7 +119,7 @@ await tools.minerva.save({ accountId, input: { collection: "note", key: "idea:mi
 return await tools.minerva.search({ accountId, input: { query: "mint tea" } })
 ```
 
-Executor asks you before every `delete`, and runs `save`, `search` and the other tools without asking. The rule it writes into the app asks only before tools the server marks as destructive (`destructiveHint`), and in Minerva only `delete` is. Every save is a new version, so nothing an agent saves is lost. To change the rule, edit it in the app's `index.ts`.
+Executor asks you before every `delete`, and runs `save`, `search`, the ingestion tools and the rest without asking. The rule it writes into the app asks only before tools the server marks as destructive (`destructiveHint`), and in Minerva only `delete` is. Every save is a new version, so nothing an agent saves is lost. To change the rule, edit it in the app's `index.ts`.
 
 Executor does not yet carry a server's own icon into an app made this way, so the tile starts blank. To show Minerva's icon, add it to the app once:
 
