@@ -100,6 +100,59 @@ With a fixed Bearer token (`railway ssh -- minerva access add YOUR_NAME`, export
 codex mcp add minerva --url https://YOUR-APP.up.railway.app/mcp --bearer-token-env-var MINERVA_TOKEN
 ```
 
+### Executor
+
+[Executor](https://executor.sh) makes Minerva an app that every agent connected to your Executor can use, with no token file on each computer.
+
+1. In Executor, click **Add app → From an MCP server**.
+2. Enter `Minerva` as the app name and `https://YOUR-APP.up.railway.app/mcp` as the MCP server URL, then click **Add app**.
+3. On the app's **Accounts** tab, click **Connect new account**, then **Connect Minerva**.
+4. When Minerva's sign-in page opens, enter your `MINERVA_OAUTH_PASSWORD`, or a personal `lzl_...` token so saves carry your own name, and click **Approve and connect**. The account shows **Working**, and the app lists Minerva's seven tools.
+
+Agents then call Minerva from `executor execute`. Each call names the Executor account it goes through; `executor search minerva` prints each tool's input with your account's `accountId`:
+
+```js
+const accountId = "ACCOUNT_ID" // acc_..., as executor search minerva prints it
+await tools.minerva.save({ accountId, input: { collection: "note", key: "idea:mint-tea", title: "Mint tea", text: "The kitchen now stocks mint tea.", data: { kind: "idea" }, request_key: "mint-tea-1" } })
+return await tools.minerva.search({ accountId, input: { query: "mint tea" } })
+```
+
+Executor asks you before every `delete`, and runs `save`, `search` and the other tools without asking. The rule it writes into the app asks only before tools the server marks as destructive (`destructiveHint`), and in Minerva only `delete` is. Every save is a new version, so nothing an agent saves is lost. To change the rule, edit it in the app's `index.ts`.
+
+Executor does not yet carry a server's own icon into an app made this way, so the tile starts blank. To show Minerva's icon, add it to the app once:
+
+```sh
+executor apps list                      # note the id of the Minerva app
+executor apps source --app APP_ID --out minerva-app
+```
+
+In `minerva-app/index.ts`, add this `icons` line as the first field inside `defineApp({`, before `user:`:
+
+```ts
+defineApp({
+  icons: [{ src: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij4KICA8cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIxNCIgZmlsbD0iIzE5MTkzOCIvPgogIDxwYXRoIGZpbGw9IiNGRkY2REQiIGQ9Ik04IDE0UTIzIDE1IDMyIDI0UTQxIDE1IDU2IDE0TDU0IDMyQTEyIDEyIDAgMCAxIDMyIDM4QTEyIDEyIDAgMCAxIDEwIDMyWiIvPgogIDxnIGZpbGw9IiMxOTE5MzgiPgogICAgPGNpcmNsZSBjeD0iMjIiIGN5PSIzMSIgcj0iNiIvPgogICAgPGNpcmNsZSBjeD0iNDIiIGN5PSIzMSIgcj0iNiIvPgogIDwvZz4KICA8cGF0aCBmaWxsPSIjRkZCNTQ3IiBkPSJNMjYgNDRMMzIgMzZMMzggNDRMMzIgNTNaIi8+Cjwvc3ZnPgo=", mimeType: "image/svg+xml" }],
+  user: // ...everything from here on stays as it was
+```
+
+Then deploy it:
+
+```sh
+executor apps deploy --app APP_ID --files minerva-app --message "Show Minerva's icon"
+```
+
+Which addresses Executor reaches:
+
+- **Plain `http://` works only for `127.0.0.1`**, a Minerva on the computer that runs Executor. Every other address needs HTTPS, because Executor sends tokens over nothing else.
+- **Minerva's sign-in needs HTTPS too**, for any address but localhost: it refuses a plain `http://` `MINERVA_PUBLIC_URL` elsewhere.
+- **A private-network or tailnet address**, such as `https://COMPUTER.TAILNET.ts.net:8443`, is refused by an Executor on your own computer until its origin is in both `EXECUTOR_APPS_ALLOW_PRIVATE_ORIGINS` and `EXECUTOR_URL_ALLOW_HTTP_ORIGINS`. Each takes a JSON array of exact origins, with no path or trailing slash:
+
+  ```sh
+  executor service set env EXECUTOR_APPS_ALLOW_PRIVATE_ORIGINS '["https://COMPUTER.TAILNET.ts.net:8443"]'
+  executor service set env EXECUTOR_URL_ALLOW_HTTP_ORIGINS '["https://COMPUTER.TAILNET.ts.net:8443"]'
+  ```
+
+  Each command stops Executor; `executor service start` starts it again with both settings.
+
 ## 3. Rotating your password or adding teammates
 
 - **Rotate the sign-in password:** Change `MINERVA_OAUTH_PASSWORD` in Railway **Variables**. Every OAuth token issued under the old password stops working immediately.

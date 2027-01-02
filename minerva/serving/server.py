@@ -1,6 +1,7 @@
 """One store, shared over MCP: the tools, the token check in front of them, and the work the server
 does in the background."""
 
+import base64
 import json
 import logging
 from collections.abc import AsyncGenerator, Callable
@@ -13,6 +14,7 @@ from anyio import CapacityLimiter, to_thread
 from fastmcp import FastMCP
 from fastmcp.server.auth import AccessToken, AuthProvider, MultiAuth, TokenVerifier
 from fastmcp.server.http import StarletteWithLifespan
+from mcp.types import Icon
 from returns.result import Success
 from sqlalchemy.exc import DBAPIError
 from starlette.requests import Request
@@ -41,6 +43,30 @@ _INSTRUCTIONS = (
     + "with expected_version, and delete it with expected_version too, so that nobody's edit is "
     + "lost. Everything in it can be read by everyone who may call this server."
 )
+_DESCRIPTION = "Versioned notes and records that several people and agents share."
+_WEBSITE = "https://github.com/mauricedesaxe/minerva"
+_ICONS = Path(__file__).resolve().parent
+
+
+def _icons() -> list[Icon]:
+    """Inline, so that a host shows them wherever the server is reached, over stdio too. The PNG is
+    for hosts that draw no SVG."""
+    return [
+        Icon(
+            src=_data_uri("image/svg+xml", _ICONS / "icon.svg"),
+            mime_type="image/svg+xml",
+            sizes=["any"],
+        ),
+        Icon(
+            src=_data_uri("image/png", _ICONS / "icon.png"),
+            mime_type="image/png",
+            sizes=["128x128"],
+        ),
+    ]
+
+
+def _data_uri(mime: str, file: Path) -> str:
+    return f"data:{mime};base64,{base64.b64encode(file.read_bytes()).decode('ascii')}"
 
 
 class Tokens(TokenVerifier):
@@ -135,9 +161,12 @@ def create_server(
             yield
 
     server = FastMCP(
-        "minerva",
+        "Minerva",
         instructions=_INSTRUCTIONS,
         version=version("minerva"),
+        description=_DESCRIPTION,
+        website_url=_WEBSITE,
+        icons=_icons(),
         auth=_build_auth(file, oauth, now=now),
         lifespan=lifespan,
         mask_error_details=True,

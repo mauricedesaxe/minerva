@@ -3,6 +3,7 @@ takes saves in turn, indexes by itself inside a daily limit, and changes nothing
 is used on one computer alone."""
 
 import asyncio
+import base64
 import json
 import os
 import signal
@@ -282,6 +283,36 @@ def test_health_says_whether_the_store_opens_and_nothing_else(tmp_path: Path) ->
         assert (opened.status_code, opened.json()) == (200, {"status": "ok"})
         _ = (tmp_path / DB_FILE).write_bytes(b"not a database at all" * 1000)
         assert caller.http.get("/health").json() == {"status": "unavailable"}
+
+
+def test_a_host_is_told_the_name_site_and_icons_to_show(tmp_path: Path) -> None:
+    with serving(tmp_path) as caller:
+        status, text = caller.post(
+            "initialize",
+            {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": {"name": "host", "version": "1"},
+            },
+            headers={"Authorization": f"Bearer {token_for(tmp_path, 'ada')}"},
+        )
+        assert status == 200, text
+        info = json.loads(text)["result"]["serverInfo"]
+        assert info["name"] == "Minerva"
+        assert info["websiteUrl"] == "https://github.com/mauricedesaxe/minerva"
+        assert info["description"] == (
+            "Versioned notes and records that several people and agents share."
+        )
+        shown = {
+            icon["mimeType"]: base64.b64decode(icon["src"].split(",", 1)[1], validate=True)
+            for icon in info["icons"]
+        }
+        assert shown["image/png"].startswith(b"\x89PNG\r\n\x1a\n")
+        assert shown["image/svg+xml"].startswith(b"<svg ")
+        assert all(
+            icon["src"].startswith(f"data:{icon['mimeType']};base64,") for icon in info["icons"]
+        )
+        assert sum(len(icon["src"]) for icon in info["icons"]) < 32 * 1024
 
 
 def test_access_shows_a_token_once_and_never_gives_a_name_to_someone_else(

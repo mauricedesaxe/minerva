@@ -194,7 +194,7 @@ The server listens at `http://127.0.0.1:8000/mcp`, which only this computer can 
 
 **Everyone with a token can read everything, and save to and delete from every collection.** There are no permissions yet, so give a token only to someone who may see it all.
 
-**One-click Railway deploy**, [this guide](docs/connect.md) deploys Minerva into your own Railway account with OAuth sign-in and connects ChatGPT, Gemini, Cursor, Claude and Codex.
+**One-click Railway deploy**, [this guide](docs/connect.md) deploys Minerva into your own Railway account with OAuth sign-in and connects ChatGPT, Gemini, Cursor, Claude, Codex and Executor.
 
 **For a company**, [this guide](docs/company.md) goes from an empty server to a library the whole team uses. It has a container image, backups, adding and removing people, and a restore to practise.
 
