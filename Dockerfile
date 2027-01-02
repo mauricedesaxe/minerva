@@ -8,17 +8,15 @@ RUN apt-get update \
 
 # Into the image's own Python, so that `minerva` and `python3` work however a shell is opened,
 # and so that a team's own program can take the command's place. --inexact keeps the image's pip.
-ENV UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+ENV UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1
 WORKDIR /src
+COPY --from=ghcr.io/astral-sh/uv:0.12.19@sha256:04d046b13e60d6bcec73cbc5e1cad25d680dea90c8573340950a0ac2d1aef424 /uv /bin/uv
 COPY pyproject.toml uv.lock README.md LICENSE ./
-RUN --mount=from=ghcr.io/astral-sh/uv:0.12.19@sha256:04d046b13e60d6bcec73cbc5e1cad25d680dea90c8573340950a0ac2d1aef424,source=/uv,target=/bin/uv \
-    --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --inexact --no-dev --extra serve --no-install-project
+RUN uv sync --locked --inexact --no-dev --extra serve --no-install-project
 COPY minerva minerva
 COPY lazar_library lazar_library
-RUN --mount=from=ghcr.io/astral-sh/uv:0.12.19@sha256:04d046b13e60d6bcec73cbc5e1cad25d680dea90c8573340950a0ac2d1aef424,source=/uv,target=/bin/uv \
-    --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --inexact --no-dev --extra serve --no-editable
+RUN uv sync --locked --inexact --no-dev --extra serve --no-editable \
+    && rm -f /bin/uv
 
 COPY --chmod=755 docker/start.py /usr/local/bin/minerva-server
 COPY --chmod=755 docker/git-credential.sh /usr/local/bin/git-credential-minerva
