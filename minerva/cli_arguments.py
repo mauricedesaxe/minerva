@@ -72,10 +72,36 @@ def parser() -> argparse.ArgumentParser:
     )
     _add_workspaces(index, "only their records, and the Git projects declared for them")
     _add_backup(verbs.add_parser("backup", help="copy the store to S3 storage, and restore it"))
+    _add_export(verb("export", "export the store as D1-safe portable SQL"))
+    _add_import(verb("import", "import portable SQL into a SQLite store"))
     _add_serve(verb("serve", "share the store over MCP with other computers, people and agents"))
     _add_access(verbs.add_parser("access", help="say who may call the server"))
     _add_note(verbs.add_parser("note", help="move a record to another workspace"))
     return command
+
+
+def _add_export(parser: argparse.ArgumentParser) -> None:
+    _ = parser.add_argument(
+        "--to-d1-sql",
+        required=True,
+        help="file to write; ends with .gz or pass --gzip for gzip compression",
+    )
+    _ = parser.add_argument("--gzip", action="store_true", help="compress the SQL with gzip")
+    _ = parser.add_argument(
+        "--replace", action="store_true", help="overwrite an existing output file"
+    )
+
+
+def _add_import(parser: argparse.ArgumentParser) -> None:
+    _ = parser.add_argument(
+        "--from-sql", required=True, help="plain or gzipped portable SQL file to import"
+    )
+    _ = parser.add_argument(
+        "--target", help="the SQLite file to write; the store itself by default"
+    )
+    _ = parser.add_argument(
+        "--replace", action="store_true", help="move what stands at the target aside"
+    )
 
 
 def _add_workspaces(parser: argparse.ArgumentParser, about: str) -> None:
