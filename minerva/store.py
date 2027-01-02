@@ -419,7 +419,8 @@ def _fresh(schema: Schema) -> Fresh:
 
 def schema_objects(connection: Connection) -> list[SchemaObject]:
     """The schema the host owns, ordered by type and name. SQLite's internal objects, Alembic's
-    version table and Litestream's tables are left out."""
+    version table, Litestream's tables (`_litestream_*`) and derived word-index objects (`_word_*`)
+    are left out."""
     rows = connection.exec_driver_sql("SELECT type, name, tbl_name, sql FROM sqlite_master")
     objects = _SCHEMA_ROWS.validate_python([tuple(row) for row in rows])
     return owned_schema(objects)

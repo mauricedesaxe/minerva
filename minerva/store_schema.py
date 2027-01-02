@@ -53,6 +53,13 @@ REPLICATOR_PREFIX = "_litestream_"
 """Litestream creates `_litestream_seq` and `_litestream_lock` in the store it replicates, and in
 every copy restored from it. They are its bookkeeping, not the host's schema."""
 
+WORD_INDEX_PREFIX = "_word_"
+"""D1 stores derived FTS5 word-index tables (`_word_notes`, `_word_fts`, `_word_places` and FTS5
+shadow tables) beside the canonical tables. They are rebuilt from `records`, not part of the
+store's schema."""
+
+_DERIVED_PREFIXES = (REPLICATOR_PREFIX, WORD_INDEX_PREFIX)
+
 
 class VersionState(NamedTuple):
     """What the store says about its schema: Alembic's revisions, if the table exists, and the
@@ -104,11 +111,13 @@ def owned_schema(objects: list[SchemaObject]) -> list[SchemaObject]:
 
 
 def _owned(item: SchemaObject) -> bool:
-    """A Litestream object is matched on its table, so an index on one of its tables is left out
-    too."""
+    """Litestream and derived word-index objects are matched on their table (and `_word_` on object
+    name too), so indexes, triggers and FTS5 shadow tables on those tables are left out."""
     if item.name.startswith("sqlite_") or item.name == UNFINGERPRINTED:
         return False
-    return not item.tbl_name.startswith(REPLICATOR_PREFIX)
+    if item.name.startswith(WORD_INDEX_PREFIX):
+        return False
+    return not item.tbl_name.startswith(_DERIVED_PREFIXES)
 
 
 def fingerprint(objects: list[SchemaObject]) -> str:

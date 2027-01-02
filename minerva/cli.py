@@ -8,6 +8,7 @@ import sys
 from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, override
 from uuid import uuid4
 
@@ -300,6 +301,43 @@ class BackupRun(Verb):
         return Failure(_one_line(refused))
 
 
+class Export(Verb):
+    to_d1_sql: Path
+    gzip: bool = False
+    replace: bool = False
+
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        from minerva.portable import export_sql
+
+        source = host.settings.data_dir / host.library.db_file
+        return export_sql(
+            source,
+            self.to_d1_sql,
+            compress=self.gzip or self.to_d1_sql.suffix == ".gz",
+            replace=self.replace,
+        ).map(asdict)
+
+
+class Import(Verb):
+    from_sql: Path
+    target: Path | None = None
+    replace: bool = False
+
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        from minerva.portable import import_sql
+
+        live_store = host.settings.data_dir / host.library.db_file
+        target = self.target or live_store
+        if self.replace and target.resolve() == live_store.resolve() and live_store.exists():
+            return Failure(
+                f"refusing --replace on the live store at {live_store}. Stop any running server "
+                + "and import to a separate --target path, or move the existing store aside first."
+            )
+        return import_sql(self.from_sql, target, replace=self.replace).map(asdict)
+
+
 class Serve(ServeOptions, Verb):
     @override
     def run(self, host: Host) -> Result[object, str]:
@@ -359,6 +397,8 @@ VERBS: dict[str, type[Verb]] = {
     "index": Index,
     "backup": Backup,
     "backup run": BackupRun,
+    "export": Export,
+    "import": Import,
     "serve": Serve,
     "access add": AccessAdd,
     "access list": AccessList,
