@@ -10,7 +10,7 @@ A token travels with each call, so the connection has to be encrypted. Pick one:
 - **Another VPN that encrypts.** Listen on the computer's address in it, such as `minerva serve --host 10.0.0.5`.
 - **A public server.** Leave the server on 127.0.0.1, and put a proxy with an HTTPS certificate in front.
 
-`serve` refuses to listen on any address but this computer's own until someone has a token.
+`serve` refuses to listen on any address but this computer's own until someone has a token, or OAuth password sign-in is configured (`MINERVA_PUBLIC_URL` or `RAILWAY_PUBLIC_DOMAIN`, together with `MINERVA_OAUTH_PASSWORD`).
 
 Then give the address and the token to your MCP client. Many read a file like this:
 
@@ -36,10 +36,11 @@ A program on the same computer can start the server itself with `minerva serve -
 
 ## Who may call
 
-- **Each save and delete names who made it** in `saved_by`, from the token. No one can save or delete under another name. `author` is still yours to fill in, for whoever wrote the content.
+- **Each save and delete names who made it** in `saved_by`. Fixed `lzl_...` tokens and OAuth sign-ins made with a personal `lzl_...` token record that caller's name, and no one using one can save or delete under another name. OAuth sign-ins made with the shared `MINERVA_OAUTH_PASSWORD` all record `MINERVA_OAUTH_OWNER` (`owner` by default); for a team where each person needs their own `saved_by`, give each person a `lzl_...` token instead of sharing `MINERVA_OAUTH_PASSWORD`. `author` is still yours to fill in, for whoever wrote the content.
 - **Request keys are your own.** The same key from two people is two saves, or two deletes.
-- **`access remove NAME` takes hold at the next call.** The name is never given out again, so old saves keep meaning the same person.
-- **`access add NAME --new-token`** replaces the token of the same person or agent, and stops the old one.
+- **`access remove NAME` takes hold at the next call.** The name is never given out again, so old saves keep meaning the same person. Both their fixed token and any OAuth tokens stop working immediately.
+- **`access add NAME --new-token`** replaces the token of the same person or agent, and stops both the old fixed token and any OAuth access or refresh tokens minted from it.
+- **OAuth settings** (optional): set `MINERVA_PUBLIC_URL` (or deploy on Railway, which provides `RAILWAY_PUBLIC_DOMAIN`) to enable OAuth 2.1 discovery, Dynamic Client Registration, PKCE, and `/oauth/login`. Set `MINERVA_OAUTH_PASSWORD` (at least 12 characters) to allow password sign-in under `MINERVA_OAUTH_OWNER` (`owner` by default). Rotating `MINERVA_OAUTH_PASSWORD` immediately invalidates every OAuth token minted under the old password.
 
 Who may call is kept in `library.server.sqlite3`, beside the store and outside its backup. So restoring old notes never lets a removed person back in. Do not copy that file back from an old copy of the folder. If you lose it, nobody can call until you add them again: use `--new-token` for a name that has saved before, and do not add anyone you had removed.
 

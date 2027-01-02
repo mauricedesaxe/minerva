@@ -171,6 +171,9 @@ The command reads its settings from environment variables. Each part needs only 
 | `S3_PATH_STYLE` | `true` puts the bucket in the path on AWS. With an endpoint, it always is. |
 | `MINERVA_BACKUP_DIR` | Where Litestream and its config live. By default `~/.local/state/lazar-library/backup`, or the same under `XDG_STATE_HOME`, and on macOS `~/Library/Application Support/lazar-library/backup`. |
 | `MINERVA_BACKUP_LABEL` | The name of the macOS job. `lazar-library.backup` by default. |
+| `MINERVA_PUBLIC_URL` | Public HTTPS URL for OAuth 2.1 sign-in (on Railway, `RAILWAY_PUBLIC_DOMAIN` sets this automatically). |
+| `MINERVA_OAUTH_PASSWORD` | Sign-in password for OAuth 2.1 browser sign-in (at least 12 characters). |
+| `MINERVA_OAUTH_OWNER` | Caller name recorded in `saved_by` for OAuth password sign-ins (`owner` by default). |
 
 A second store on one computer needs a backup folder of its own and, on macOS, a label of its own.
 
@@ -190,6 +193,8 @@ minerva serve
 The server listens at `http://127.0.0.1:8000/mcp`, which only this computer can reach.
 
 **Everyone with a token can read everything, and save to and delete from every collection.** There are no permissions yet, so give a token only to someone who may see it all.
+
+**One-click Railway deploy**, [this guide](docs/connect.md) deploys Minerva into your own Railway account with OAuth sign-in and connects ChatGPT, Gemini, Cursor, Claude and Codex.
 
 **For a company**, [this guide](docs/company.md) goes from an empty server to a library the whole team uses. It has a container image, backups, adding and removing people, and a restore to practise.
 

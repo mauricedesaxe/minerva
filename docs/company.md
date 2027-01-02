@@ -10,7 +10,7 @@ You need a server with [Docker](https://docs.docker.com/engine/install/) and its
 - **If the disk is lost, the last few seconds of saves can be lost with it.** The backup uploads each save a second or two after it is made. A restart on the same disk loses nothing. An ordinary stop also uploads what is left, if the storage answers. Only [looking in the backup](company-restore.md#lose-the-server-and-bring-it-back) proves that it did, so look before you delete a disk.
 - **There is one server, and no other takes over if it fails.** You bring the library back from the backup, by hand. Never run two servers on one library.
 - **A backup goes back 14 days**, and holds the notes only. Tokens are never in it, so after losing the disk you give everyone a new one.
-- **Claude in a browser or on a phone cannot connect yet.** Agents on people's computers can.
+- **Connect from any assistant that supports remote MCP.** With a public HTTPS address and OAuth enabled (`MINERVA_PUBLIC_URL` or Railway), web, desktop, mobile and terminal assistants (ChatGPT, Gemini, Cursor, Claude and Codex) can all connect. Fixed Bearer tokens continue to work alongside OAuth.
 
 ## Set up the server
 
@@ -176,43 +176,66 @@ docker compose up --detach --wait
 
 [Caddy](https://caddyserver.com) gets a certificate and renews it by itself. The library's address is `https://library.example.com`.
 
-## Connect an agent
+To enable OAuth 2.1 sign-in for web, desktop and mobile assistants (such as ChatGPT, Gemini, Cursor and Claude), add `MINERVA_PUBLIC_URL` to `library.env` and restart the container:
 
-Each person needs the library's address, with `/mcp` at its end, and their own token. Keep the token in an environment variable, for example by adding this line to `~/.zshrc` or `~/.bashrc`:
+```sh
+MINERVA_PUBLIC_URL=https://library.example.com
+```
+
+Each person can then sign in on `/oauth/login` with their own `lzl_...` token. For a single-owner server without per-person tokens, you can also set `MINERVA_OAUTH_PASSWORD` (at least 12 characters) and optionally `MINERVA_OAUTH_OWNER` (`owner` by default).
+
+## Connect an assistant
+
+Each person needs the library's address, with `/mcp` at its end. With OAuth enabled (`MINERVA_PUBLIC_URL` or Railway's `RAILWAY_PUBLIC_DOMAIN`), any assistant that supports OAuth 2.1 signs in through Minerva's browser sign-in page using either a personal `lzl_...` token or `MINERVA_OAUTH_PASSWORD`. For clients that use a fixed Bearer header instead, keep the token in an environment variable, for example by adding this line to `~/.zshrc` or `~/.bashrc`:
 
 ```sh
 export LIBRARY_TOKEN=lzl_...
 ```
 
-**Claude Code.** Run this once, in a new terminal:
+**ChatGPT.** In Settings → Connectors → Advanced, enable Developer Mode, then create a custom connector with `https://YOUR-DOMAIN/mcp` and OAuth enabled. Sign in with your personal token or `MINERVA_OAUTH_PASSWORD` when prompted.
 
-```sh
-claude mcp add --scope user --transport http library https://SERVER.TAILNET.ts.net:8443/mcp \
-  --header 'Authorization: Bearer ${LIBRARY_TOKEN}'
-```
-
-**Codex.** Run this once:
-
-```sh
-codex mcp add library --url https://SERVER.TAILNET.ts.net:8443/mcp --bearer-token-env-var LIBRARY_TOKEN
-```
-
-**Cursor.** Put this in `~/.cursor/mcp.json`:
+**Gemini (Gemini CLI).** Put this in `~/.gemini/settings.json`, then run `/mcp auth library`:
 
 ```json
 {
   "mcpServers": {
     "library": {
-      "url": "https://SERVER.TAILNET.ts.net:8443/mcp",
+      "httpUrl": "https://YOUR-DOMAIN/mcp",
+      "oauth": { "enabled": true }
+    }
+  }
+}
+```
+
+**Cursor.** Put this in `~/.cursor/mcp.json` (leave out `headers` to use OAuth sign-in instead of a fixed token):
+
+```json
+{
+  "mcpServers": {
+    "library": {
+      "url": "https://YOUR-DOMAIN/mcp",
       "headers": { "Authorization": "Bearer ${env:LIBRARY_TOKEN}" }
     }
   }
 }
 ```
 
-If Cursor was opened from the dock or a menu, it may not see the variable. Then put the token itself in the file.
+If Cursor was opened from the dock or a menu, it may not see the variable. Then use OAuth or put the token itself in the file.
 
-Ask the agent: "Save a note in the library that the kitchen now stocks mint tea, then search for it." An agent uses the library more if its instructions, such as `AGENTS.md`, say when to search it and what to save.
+**Claude (web, desktop, mobile, and Claude Code).** On the web or mobile, open Settings → Connectors → Add custom connector with `https://YOUR-DOMAIN/mcp` and sign in via OAuth. In Claude Code, run:
+
+```sh
+claude mcp add --scope user --transport http library https://YOUR-DOMAIN/mcp \
+  --header 'Authorization: Bearer ${LIBRARY_TOKEN}'
+```
+
+**Codex.** Run this once:
+
+```sh
+codex mcp add library --url https://YOUR-DOMAIN/mcp --bearer-token-env-var LIBRARY_TOKEN
+```
+
+Ask your assistant: "Save a note in the library that the kitchen now stocks mint tea, then search for it." An assistant uses the library more if its instructions, such as `AGENTS.md`, say when to search it and what to save. See [the connection guide](connect.md) for the one-click Railway setup.
 
 ## Add and remove people
 
@@ -353,7 +376,7 @@ The library is away for a few seconds. An upgrade may change the format of the n
 
 ## Railway
 
-[Railway](https://railway.com) runs the container for you, at a public HTTPS address. Two limits come with it:
+[Railway](https://railway.com) runs the container for you, at a public HTTPS address. For a one-click personal or small-team deploy with OAuth sign-in and no command line, follow [the Railway and assistant connection guide](connect.md). Two limits come with Railway:
 
 - **One copy only.** A Railway service with a disk cannot have a second one.
 - **A short stop at each deploy.** Railway stops the old container before it starts the new one, so a new version or a changed setting takes the library away for a moment.
