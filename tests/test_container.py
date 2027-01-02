@@ -7,6 +7,7 @@ stand-in for the `minerva` command writes down what it was asked and when it end
 real backup, it ends with 0 even when nothing was uploaded.
 """
 
+import json
 import os
 import signal
 import subprocess
@@ -200,6 +201,80 @@ def test_oauth_password_starts_without_a_token_and_passes_railway_port(tmp_path:
             assert time.monotonic() < deadline
             time.sleep(0.02)
         assert "--port 9123" in args_file.read_text()
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=10) == 0
+    finally:
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        _ = process.wait()
+
+
+def _railway_template_environment() -> dict[str, str]:
+    template = json.loads((DOCKER.parent / "railway-template.json").read_text())
+    [service] = template["services"]
+    assert service["source"] == {"repo": "mauricedesaxe/minerva", "branch": "main"}
+    assert service["volumeMounts"] == [{"mountPath": "/data"}]
+    resolved: dict[str, str] = {}
+    for key, spec in service["variables"].items():
+        default = str(spec["defaultValue"])
+        resolved[key] = "s" * 32 if default == "${{secret(32)}}" else default
+    return resolved
+
+
+def test_railway_template_defaults_validate_and_start_server_without_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from returns.pipeline import is_successful
+
+    from minerva.environment import read_backup_settings, read_oauth_settings, read_settings
+
+    template_env = _railway_template_environment()
+    for key, value in template_env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("MINERVA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "minerva-template.up.railway.app")
+
+    settings = read_settings()
+    backup_settings = read_backup_settings()
+    oauth_settings = read_oauth_settings()
+    assert is_successful(settings)
+    assert settings.unwrap().namespace is None
+    assert is_successful(backup_settings)
+    assert backup_settings.unwrap().bucket is None
+    assert is_successful(oauth_settings)
+    assert oauth_settings.unwrap().password_signin_enabled is True
+    assert oauth_settings.unwrap().effective_public_url == "https://minerva-template.up.railway.app"
+    assert oauth_settings.unwrap().owner == "owner"
+
+    command = tmp_path / "minerva"
+    events_file = tmp_path / "template-events"
+    _ = command.write_text(
+        "#!/bin/sh\n"
+        'case "$1 $2" in\n'
+        '  "access list") echo \'{"callers": []}\' ;;\n'
+        '  "backup run") echo "backup:$*" >> "$EVENTS_FILE"; exit 0 ;;\n'
+        '  "serve "*) echo "$@" >> "$EVENTS_FILE"; trap "exit 0" TERM; while :; do sleep 0.05; done ;;\n'
+        "esac\n"
+    )
+    command.chmod(0o755)
+    process = subprocess.Popen(  # noqa: S603  # The image's own program, a stand-in command.
+        [sys.executable, "-c", START],
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "PYTHONPATH": str(DOCKER),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "EVENTS_FILE": str(events_file),
+            "RAILWAY_PUBLIC_DOMAIN": "minerva-template.up.railway.app",
+            **template_env,
+        },
+        start_new_session=True,
+    )
+    try:
+        for _ in range(500):
+            if events_file.is_file():
+                break
+            time.sleep(0.02)
+        assert events_file.read_text().splitlines() == ["serve --host 0.0.0.0 --port 8000"]
         process.send_signal(signal.SIGTERM)
         assert process.wait(timeout=10) == 0
     finally:
