@@ -11,6 +11,7 @@ from lazar_library.git_files import GitHome, GitPaths, GitProject, open_checkout
 from lazar_library.library import Library
 from lazar_library.metadata import GitKind
 from lazar_library.serving.clones import Clones
+from lazar_library.serving.options import Limits
 from lazar_library.serving.server_file import beside
 from lazar_library.store import DB_FILE
 from tests.git_repository import Repository
@@ -94,7 +95,9 @@ def test_a_git_hit_names_the_commit_searched_and_when_it_was_fetched(upstream: U
     clones = upstream.clone("--bare", ref="refs/heads/main")
     _ = clones.fetch()
     data_dir = upstream.folder
-    with serving(data_dir, library=Library(git=clones.home)) as caller:
+    with serving(
+        data_dir, library=Library(git=clones.home), limits=Limits(fetch_minutes=0)
+    ) as caller:
         token = token_for(data_dir, "ada")
         assert not caller.call(token, "save", arguments=TEA | {"request_key": "first"}).failed
         found = caller.call(token, "search", arguments={"query": "rinse hot water"}).body
