@@ -33,7 +33,7 @@ Prices are as of December 2026. `index` and a search by meaning send text to bot
 ## Start
 
 ```sh
-uv tool install git+https://github.com/mauricedesaxe/minerva@v0.7.3
+uv tool install git+https://github.com/mauricedesaxe/minerva@v0.7.4
 mkdir -p ~/library
 export MINERVA_DATA_DIR=~/library
 ```
@@ -182,7 +182,7 @@ A second store on one computer needs a backup folder of its own and, on macOS, a
 One computer keeps the file and serves it over [MCP](https://modelcontextprotocol.io). Every other computer, person and agent uses it from there.
 
 ```sh
-uv tool install "minerva[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.3"
+uv tool install "minerva[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.4"
 minerva access add ada
 minerva access add research-bot --agent
 minerva serve

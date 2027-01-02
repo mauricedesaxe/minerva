@@ -63,4 +63,5 @@ jobs:
             --tag "$LEGACY_IMAGE:${GITHUB_REF_NAME#v}" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "io.modelcontextprotocol.server.name=io.github.mauricedesaxe/minerva" \
             --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .

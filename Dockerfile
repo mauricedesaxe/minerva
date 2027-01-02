@@ -32,6 +32,7 @@ RUN ln -s minerva-server /usr/local/bin/lazar-library-server \
 ENV LAZAR_LIBRARY_DATA_DIR=/data LAZAR_LIBRARY_BACKUP_DIR=/data/backup PYTHONUNBUFFERED=1
 WORKDIR /data
 USER library
+LABEL io.modelcontextprotocol.server.name="io.github.mauricedesaxe/minerva"
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --start-interval=1s \
     CMD ["python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=8)"]
