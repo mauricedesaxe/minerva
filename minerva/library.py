@@ -11,6 +11,7 @@ from minerva.collections import Collection, note_collection
 from minerva.git_files import GitHome
 from minerva.metadata import NOTE_KINDS, NoteFields, NoteKinds
 from minerva.search import Catalog, no_repeats
+from minerva.sources import SOURCES
 from minerva.store import DB_FILE, open_session
 from minerva.store_records_models import Record
 from minerva.store_schema import BASELINE, Schema
@@ -23,7 +24,7 @@ class Library:
     """The projects a note may name and the fields every note needs. Notes saved before a field
     was required keep their versions; their next edit needs it."""
     extra: tuple[Collection, ...] = ()
-    """Collections besides notes, which every library has."""
+    """Collections besides `note` and `source`, which every library has."""
     git: GitHome = field(default_factory=GitHome)
     """The Git files a search may point to."""
     namespace: str | None = None
@@ -41,7 +42,7 @@ class Library:
 
     @property
     def collections(self) -> tuple[Collection, ...]:
-        return (note_collection(self.kinds, self.note_fields), *self.extra)
+        return (note_collection(self.kinds, self.note_fields), SOURCES, *self.extra)
 
     @property
     def catalog(self) -> Catalog:

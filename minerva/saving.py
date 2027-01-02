@@ -28,10 +28,12 @@ def put_record(
     expected_version: int | None = None,
     caller: str = LOCAL,
     workspace: str | None = None,
+    request_value: RecordInput | None = None,
 ) -> Result[dict[str, JsonValue], RecordFailure]:
     """Save a record in a workspace, `shared` when it names none, as its collection says. The
-    receipt covers the record as the caller gave it, so a retry matches even when the collection rewrites its data or tags. `caller` is who makes the
-    save, which a server takes from the token and never from the record."""
+    receipt covers `request_value` (or `value` as the caller gave it), so a retry matches even when
+    the collection or service merges or rewrites data or tags. `caller` is who makes the save,
+    which a server takes from the token and never from the record."""
     definition = _definition(collections, value.collection)
     if isinstance(definition, RecordFailure):
         return Failure(definition)
@@ -48,7 +50,7 @@ def put_record(
         shaped,
         request_key=request_key,
         expected_version=expected_version,
-        request_value=value,
+        request_value=value if request_value is None else request_value,
         caller=caller,
         workspace=place,
     )

@@ -131,7 +131,7 @@ def test_a_host_names_the_kinds_its_notes_have(session: Session) -> None:
     assert _kept(session, key="calibration:2026-01-31", kind="calibration")
     assert not _kept(session, key="calibration:2026-02-31", kind="calibration")
     assert not _kept(session, key="calibration:scale", kind="calibration")
-    [notes] = LAB.collections
+    notes = next(item for item in LAB.collections if item.name == "note")
     assert _KIND.validate_python(notes.model.model_json_schema()).properties["kind"].enum == [
         "experiment",
         "observation",

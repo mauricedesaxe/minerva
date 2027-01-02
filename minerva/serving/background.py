@@ -13,12 +13,16 @@ from pathlib import Path
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
+from returns.result import Failure
 from sqlalchemy.orm import Session
 
 from minerva.chunks import stored_counts
+from minerva.environment import read_ingest_settings
+from minerva.ingest_route_a import process_route_a_jobs
 from minerva.library import Library
 from minerva.runs import IndexRun, held_alone, index_all, index_lock, pending_count
 from minerva.serving.clones import Clones
+from minerva.serving.server_file import beside
 from minerva.serving.spending import (
     DailyBudget,
     DailyLimitReached,
@@ -63,12 +67,16 @@ class Background:
         clones: Clones,
         indexing: Indexing | None,
         fetch_seconds: int,
+        budget: DailyBudget | None = None,
         settle_seconds: float = _SETTLE_SECONDS,
     ) -> None:
         self._library: Library = library
         self._data_dir: Path = data_dir
         self._clones: Clones = clones
         self._indexing: Indexing | None = indexing
+        self._budget: DailyBudget | None = (
+            budget if budget is not None else (None if indexing is None else indexing.budget)
+        )
         self._fetch_seconds: int = fetch_seconds
         self._settle_seconds: float = settle_seconds
         self._next_fetch: float = 0.0
@@ -120,6 +128,32 @@ class Background:
                         _LOG.warning("Fetching %s failed: %s", name, reason)
         if self._indexing is not None:
             self._index(self._indexing)
+        self._enrich_route_a()
+
+    def _enrich_route_a(self) -> None:
+        if self._budget is None or self._stopping.is_set():
+            return
+        parsed = read_ingest_settings()
+        if isinstance(parsed, Failure):
+            _LOG.warning("Route A ingestion skipped due to invalid settings: %s", parsed.failure())
+            return
+        ingest = parsed.unwrap()
+        if not ingest.effective_api_key:
+            return
+        up_to = self._budget.limit * (1 - _KEPT_FOR_SEARCHES)
+        lock = f"{Path(self._library.db_file).stem}.server.ingest.lock"
+        with held_alone(self._data_dir / lock) as held:
+            if not held:
+                return
+            _ = process_route_a_jobs(
+                self._library,
+                self._data_dir,
+                server_file=beside(self._data_dir, self._library.db_file),
+                budget=self._budget,
+                settings=ingest,
+                up_to=up_to,
+                stopping=self._stopping,
+            )
 
     def _index(self, indexing: Indexing) -> None:
         """With the limit used up it still runs, because removing a note from the index and
