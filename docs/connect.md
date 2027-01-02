@@ -2,6 +2,8 @@
 
 Run your own private Minerva library in your own Railway account, then connect whichever AI assistant you already use. Your notes stay in a single SQLite file on your volume, word search works immediately with no extra accounts, and you pay Railway directly (we charge nothing monthly).
 
+Minerva is source-available under [MITNC-1.0](../LICENSE) and free to self-host. If you want a done-for-you deployment, assistant connection (ChatGPT, Gemini, Claude) and custom workflow skills instead, you can book the [$1,000 one-time setup](https://alexlazar.dev/minerva-setup/) ($0 ongoing fee from us).
+
 ## 1. Deploy Minerva to Railway
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/minerva)
