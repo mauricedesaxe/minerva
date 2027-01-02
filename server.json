@@ -1,0 +1,110 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mauricedesaxe/minerva",
+  "title": "Minerva",
+  "description": "Versioned SQLite notes and Git Markdown search over Streamable HTTP MCP with OAuth 2.1 sign-in.",
+  "version": "0.7.4",
+  "websiteUrl": "https://github.com/mauricedesaxe/minerva/blob/main/docs/connect.md",
+  "repository": {
+    "url": "https://github.com/mauricedesaxe/minerva",
+    "source": "github",
+    "id": "906752735"
+  },
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/mauricedesaxe/minerva:0.7.4",
+      "version": "0.7.4",
+      "runtimeHint": "docker",
+      "transport": {
+        "type": "streamable-http",
+        "url": "http://127.0.0.1:8000/mcp"
+      },
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--publish",
+          "value": "127.0.0.1:8000:8000",
+          "description": "Bind the Streamable HTTP MCP server locally on port 8000."
+        },
+        {
+          "type": "named",
+          "name": "--volume",
+          "value": "{data_volume}:/data",
+          "description": "Persistent volume or host directory for library.sqlite3.",
+          "isRequired": true,
+          "variables": {
+            "data_volume": {
+              "description": "Docker volume name or host path for Minerva's SQLite store.",
+              "default": "minerva-data",
+              "isRequired": true
+            }
+          }
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "MINERVA_PUBLIC_URL",
+          "description": "Optional public HTTPS URL enabling OAuth 2.1 browser sign-in for ChatGPT, Gemini, Cursor, and Claude.",
+          "isRequired": false
+        },
+        {
+          "name": "MINERVA_OAUTH_PASSWORD",
+          "description": "Sign-in password (at least 12 characters) for OAuth 2.1 connections when no personal token is minted yet.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "MINERVA_NAMESPACE",
+          "description": "Optional TurboPuffer namespace prefix when search by meaning is enabled.",
+          "isRequired": false
+        },
+        {
+          "name": "GEMINI_API_KEY",
+          "description": "Optional Gemini API key for embeddings (search by meaning; local word search needs no key).",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "TURBOPUFFER_API_KEY",
+          "description": "Optional TurboPuffer API key for search by meaning.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "TURBOPUFFER_REGION",
+          "description": "Optional TurboPuffer region, such as gcp-us-central1.",
+          "isRequired": false,
+          "placeholder": "gcp-us-central1"
+        },
+        {
+          "name": "S3_BUCKET",
+          "description": "Optional S3 or Cloudflare R2 bucket name for continuous Litestream backups.",
+          "isRequired": false
+        },
+        {
+          "name": "S3_ENDPOINT",
+          "description": "Optional S3 endpoint URL without bucket name (leave empty for AWS).",
+          "isRequired": false
+        },
+        {
+          "name": "S3_REGION",
+          "description": "Optional S3 region (use auto for Cloudflare R2).",
+          "isRequired": false
+        },
+        {
+          "name": "S3_ACCESS_KEY_ID",
+          "description": "Optional S3 access key ID for Litestream backups.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "S3_SECRET_ACCESS_KEY",
+          "description": "Optional S3 secret access key for Litestream backups.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
