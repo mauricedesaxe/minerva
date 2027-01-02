@@ -1,0 +1,31 @@
+{
+  "name": "minerva-local",
+  "version": "0.7.6",
+  "description": "Run a private local SQLite Minerva library over stdio MCP via uvx with zero account setup and the Minerva agent skill.",
+  "author": {
+    "name": "mauricedesaxe",
+    "url": "https://github.com/mauricedesaxe"
+  },
+  "homepage": "https://github.com/mauricedesaxe/minerva",
+  "repository": "https://github.com/mauricedesaxe/minerva",
+  "license": "LicenseRef-MITNC-1.0",
+  "keywords": ["memory", "notes", "mcp", "minerva", "sqlite", "local"],
+  "mcpServers": {
+    "minerva": {
+      "command": "uvx",
+      "args": [
+        "--python",
+        "3.12",
+        "--from",
+        "minerva[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.6",
+        "minerva",
+        "serve",
+        "--stdio",
+        "--init"
+      ],
+      "env": {
+        "MINERVA_DATA_DIR": "${CLAUDE_PLUGIN_DATA}/library"
+      }
+    }
+  }
+}

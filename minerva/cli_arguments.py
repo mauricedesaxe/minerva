@@ -135,6 +135,11 @@ def _add_serve(parser: argparse.ArgumentParser) -> None:
         "--stdio", action="store_true", help="talk to the one program that started it"
     )
     _ = parser.add_argument(
+        "--init",
+        action="store_true",
+        help="create MINERVA_DATA_DIR (mode 0700) if missing, or use the OS default folder when unset",
+    )
+    _ = parser.add_argument(
         "--max-usd-per-day", help="the most it may pay Gemini in a day (UTC); 1.00 by default"
     )
     _ = parser.add_argument(

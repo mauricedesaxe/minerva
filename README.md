@@ -10,14 +10,14 @@ Minerva keeps versioned notes in a SQLite file you control. Save a note from you
 - **Share one library** with [teammates and assistants over MCP](#share-it-with-other-computers-and-people). Optionally include [committed Markdown](#add-your-own-kinds-and-collections) and [approved moments from recordings](docs/captures.md) in search.
 - **[Search by meaning](#what-you-need)** with Gemini and TurboPuffer to find “mint tea” even when you ask for “herbal drinks”.
 
-The install commands pin **v0.7.5**. [Source ingestion](#bring-in-source-documents) and the [Cloudflare D1 adapters](#move-a-library-between-stores) require `main`.
+The install commands pin **v0.7.6**, which includes [source ingestion](#bring-in-source-documents), the [Cloudflare D1 adapters](#move-a-library-between-stores), and one-step Claude setup.
 
 ## Start
 
 On Linux or macOS, use [uv](https://docs.astral.sh/uv/) to install Minerva with Python 3.12:
 
 ```sh
-uv tool install --python 3.12 git+https://github.com/mauricedesaxe/minerva@v0.7.5
+uv tool install --python 3.12 git+https://github.com/mauricedesaxe/minerva@v0.7.6
 mkdir -p ~/library
 export MINERVA_DATA_DIR=~/library
 ```
@@ -118,7 +118,7 @@ A `local` search never uses that index, so everything it finds is `current`.
 
 ## Commands
 
-For `put` and `delete`, notes default to `shared`. Captures and sources (on `main`) require an explicit `--workspace`.
+For `put` and `delete`, notes default to `shared`. Captures and sources require an explicit `--workspace`.
 
 | Command | What it does |
 | --- | --- |
@@ -129,15 +129,15 @@ For `put` and `delete`, notes default to `shared`. Captures and sources (on `mai
 | `search QUERY` | Finds records and Git files. Narrow with `--collection`, `--project`, `--kind`, `--status`, `--tag`, `--author`, `--since`, `--until` and `--workspace`. `--mode` picks the search, as below. |
 | `index` | Sends what changed to the index. `--rebuild` sends every record again, as after a restore. `--workspace` narrows it. |
 | `note move COLLECTION KEY --from W --to W` | Moves a record between workspaces. |
-| `serve` | Shares the store over MCP. [More below](#share-it-with-other-computers-and-people). |
+| `serve` | Shares the store over MCP. Pass `--init` to create `MINERVA_DATA_DIR` (mode `0700`) or use the OS default folder when unset. [More below](#share-it-with-other-computers-and-people). |
 | `access add NAME`, `access list`, `access remove NAME` | Says who may call the server. |
 | `backup run` | Copies the store to S3 storage until you stop it. On macOS, `backup install` does it in the background. |
 | `backup status` | Names the last upload, and fails when it is late or new saves are not copied. |
 | `backup restore` | Rebuilds the store or, with `--target`, another file. [More below](#back-it-up). |
 | `export --to-d1-sql FILE` | Writes the store as [portable SQL](#move-a-library-between-stores). Use a `.gz` suffix or `--gzip` to compress it. |
 | `import --from-sql FILE` | Reads plain or gzipped SQL into SQLite. Use `--target` to write a separate file. |
-| `ingest status` **(main)** | Shows recent [source jobs](#bring-in-source-documents), counts by state and today's API spend. |
-| `ingest process` **(main)** | Runs queued jobs with a subscription CLI or an API. Use `--workspace` and `--limit` to narrow a run. |
+| `ingest status` | Shows recent [source jobs](#bring-in-source-documents), counts by state and today's API spend. |
+| `ingest process` | Runs queued jobs with a subscription CLI or an API. Use `--workspace` and `--limit` to narrow a run. |
 
 ### Three ways to search
 
@@ -165,11 +165,11 @@ A note's key starts with its kind: `research`, `feedback`, `idea` or `progress_l
 
 ### Settings
 
-The command reads its settings from environment variables. For local word search, set only `MINERVA_DATA_DIR`. The `MINERVA_INGEST_*` settings apply only to [source processing on main](#bring-in-source-documents).
+The command reads its settings from environment variables. For local word search, set only `MINERVA_DATA_DIR`. The `MINERVA_INGEST_*` settings configure [source processing](#bring-in-source-documents).
 
 | Variable | What it sets |
 | --- | --- |
-| `MINERVA_DATA_DIR` | The folder that holds `library.sqlite3`. Every command needs it. |
+| `MINERVA_DATA_DIR` | The folder that holds `library.sqlite3`. Every command needs it, except `minerva serve --init`, which defaults to `~/Library/Application Support/minerva` on macOS or `${XDG_DATA_HOME:-~/.local/share}/minerva` on Linux and creates the folder with mode `0700`. |
 | `MINERVA_NAMESPACE` | The prefix of this store's TurboPuffer namespaces. |
 | `GEMINI_API_KEY` | Embeds text for search by meaning. |
 | `TURBOPUFFER_API_KEY`, `TURBOPUFFER_REGION` | The search index. |
@@ -193,12 +193,12 @@ A second store on one computer needs a backup folder of its own and, on macOS, a
 
 One computer keeps the file and serves it over the [Model Context Protocol (MCP)](https://modelcontextprotocol.io). A note you save in one assistant is then searchable in another.
 
-**On Railway**, [deploy the template](https://railway.com/deploy/minerva) to your own account. The [template](railway-template.json) tracks `main` and keeps SQLite on a persistent volume. [Connect ChatGPT, Gemini CLI, Cursor, Claude, Codex or Executor](docs/connect.md) to the same HTTPS `/mcp` address using OAuth 2.1 or a personal token.
+**On Railway**, [deploy the template](https://railway.com/deploy/minerva) to your own account. The [template](railway-template.json) tracks `main` and keeps SQLite on a persistent volume. [Connect ChatGPT, Gemini CLI, Cursor, Claude, Codex or Executor](docs/connect.md) to the same HTTPS `/mcp` address using OAuth 2.1 or a personal token. For Claude Code, `claude plugin install minerva --marketplace mauricedesaxe/minerva` (or `minerva-local` for a local SQLite library) installs the MCP server and shared `skills/minerva/SKILL.md` in one step; `claude mcp add --web minerva https://YOUR-APP/mcp` connects Claude on the web or Desktop to your hosted server. To try a separate local SQLite library in Claude Desktop with no server, open `minerva.mcpb` from the latest GitHub Release.
 
 **On your own computer**, set `MINERVA_DATA_DIR` as in [Start](#start) and install the `serve` extra:
 
 ```sh
-uv tool install --python 3.12 "minerva[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.5"
+uv tool install --python 3.12 "minerva[serve] @ git+https://github.com/mauricedesaxe/minerva@v0.7.6"
 minerva access add ada
 minerva access add research-bot --agent
 minerva serve
@@ -208,7 +208,7 @@ Only this computer can reach `http://127.0.0.1:8000/mcp`. A local client can als
 
 **Every caller can read, save and delete across all workspaces.** `access add` prints a personal token once. Use one per person or agent to distinguish saves by `saved_by`. Shared password sign-ins all use the same name. `access remove NAME` revokes the personal token and OAuth sessions issued through it.
 
-Version 0.7.5 exposes seven tools: `save`, `read`, `list`, `search`, `versions`, `delete` and `index_status`. On `main`, five [ingestion tools](#bring-in-source-documents) bring the total to twelve. See the [MCP Registry manifest](server.json) for the container, endpoint and settings, and [Glama metadata](glama.json) for maintainers.
+Version 0.7.6 exposes twelve tools: `save`, `read`, `list`, `search`, `versions`, `delete`, `index_status`, and five [ingestion tools](#bring-in-source-documents) (`ingest_save`, `ingest_pending`, `ingest_claim`, `ingest_submit`, `ingest_status`). See the [MCP Registry manifest](server.json) for the container, endpoint and settings, and [Glama metadata](glama.json) for maintainers.
 
 **For a company**, follow the [container guide](docs/company.md) to add teammates and backups, then [practise a restore](docs/company-restore.md).
 
@@ -216,7 +216,7 @@ Version 0.7.5 exposes seven tools: `save`, `read`, `list`, `search`, `versions`,
 
 ## Bring in source documents
 
-**On main**, a `source` record keeps the document you supply separate from what a model writes about it. Search its Markdown and properties by word as soon as it is saved, without waiting for a model.
+A `source` record keeps the document you supply separate from what a model writes about it. Search its Markdown and properties by word as soon as it is saved, without waiting for a model.
 
 <img src="docs/figures/source.svg" width="760" alt="A file says to steep fresh mint for five minutes. Its words are searchable immediately. Optional processing keeps that text first and adds a summary labelled with the model and route.">
 
@@ -327,7 +327,7 @@ minerva import --from-sql library.sql --target copy.sqlite3
 
 The export includes records, versions, tags and request history. It leaves out the server's credentials, spending and job queue. Protect the SQL like the original file.
 
-**On main**, Python apps can use the [D1 store](minerva/d1_store.py) with [FTS5 word search](minerva/d1_words.py). The [migrations](deploy/cloudflare/migrations) keep records in `MINERVA_DB` and [caller tokens and spending](minerva/d1_server.py) in a separate `MINERVA_SERVER_DB`. Run `sync_words` after importing records. These are adapters for applications, not a switch that points the CLI or Railway template at D1.
+Python apps can use the [D1 store](minerva/d1_store.py) with [FTS5 word search](minerva/d1_words.py). The [migrations](deploy/cloudflare/migrations) keep records in `MINERVA_DB` and [caller tokens and spending](minerva/d1_server.py) in a separate `MINERVA_SERVER_DB`. Run `sync_words` after importing records. These are adapters for applications, not a switch that points the CLI or Railway template at D1.
 
 ## Back it up
 

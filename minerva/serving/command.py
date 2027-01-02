@@ -1,8 +1,10 @@
 """The `serve` and `access` commands."""
 
 import logging
+import os
 import sys
 from importlib.util import find_spec
+from pathlib import Path
 
 from returns.result import Failure, Result, Success
 
@@ -28,8 +30,11 @@ def serve(
 
     from minerva.serving.server import create_app, create_server
 
-    known = callers.anyone_may_call(beside(settings.data_dir, library.db_file)) or (
-        oauth.password_signin_enabled
+    if options.init and settings.data_dir.exists() and not settings.data_dir.is_dir():
+        return Failure(f"data dir path is not a directory: {settings.data_dir}")
+    known = oauth.password_signin_enabled or (
+        (settings.data_dir.is_dir() or not options.init)
+        and callers.anyone_may_call(beside(settings.data_dir, library.db_file))
     )
     if not (options.stdio or options.only_this_computer or known):
         return Failure(
@@ -37,6 +42,10 @@ def serve(
             + "`minerva access add NAME` first, or set MINERVA_PUBLIC_URL and MINERVA_OAUTH_PASSWORD"
         )
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if options.init:
+        created = _ensure_data_dir(settings.data_dir)
+        if isinstance(created, Failure):
+            return created
     # Upgrades an older store, or refuses it, before anyone can call.
     with library.session(settings.data_dir):
         pass
@@ -58,6 +67,17 @@ def serve(
         lifespan="on",
         timeout_graceful_shutdown=10,
     )
+    return Success(None)
+
+
+def _ensure_data_dir(data_dir: Path) -> Result[None, str]:
+    if data_dir.is_dir():
+        return Success(None)
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(data_dir, 0o700)
+    except OSError as error:
+        return Failure(f"could not create data dir {data_dir}: {error}")
     return Success(None)
 
 

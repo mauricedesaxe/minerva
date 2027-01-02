@@ -80,13 +80,31 @@ To connect with a fixed Bearer token instead of OAuth, create one with `railway 
 
 ### Claude
 
-**Claude on the web, desktop, or mobile:**
+**Claude Code (one-step plugin + skill):**
+
+```sh
+claude plugin install minerva --marketplace mauricedesaxe/minerva
+```
+
+Claude Code prompts for your hosted `/mcp` URL (`https://YOUR-APP.up.railway.app/mcp`), installs the `minerva` skill alongside the MCP server, and signs in over OAuth 2.1. To try a private local SQLite library with no server or account, install `minerva-local` from the same marketplace (`claude plugin install minerva-local --marketplace mauricedesaxe/minerva`).
+
+**Claude on the web, desktop, or mobile (hosted OAuth):**
 
 1. Open **Settings → Connectors** and click **Add custom connector**.
 2. Enter `Minerva` and paste `https://YOUR-APP.up.railway.app/mcp`.
 3. Click **Connect**. When Minerva's sign-in page opens, enter your `MINERVA_OAUTH_PASSWORD` and click **Approve and connect**.
 
-**Claude Code (terminal):**
+Or register the same connector from your terminal (syncs to claude.ai and Claude Desktop on paid plans):
+
+```sh
+claude mcp add --web minerva https://YOUR-APP.up.railway.app/mcp
+```
+
+**Claude Desktop (one-click local SQLite bundle):**
+
+Download `minerva.mcpb` from the latest [GitHub Release](https://github.com/mauricedesaxe/minerva/releases) and open it in Claude Desktop. Leave the library folder blank to use the OS default (`~/Library/Application Support/minerva` on macOS, `~/.local/share/minerva` on Linux, created automatically with owner-only permissions) or pick a folder of your own, and optionally add Gemini/TurboPuffer keys stored in your OS keychain for semantic search.
+
+**Claude Code (MCP server only, without the plugin):**
 
 ```sh
 claude mcp add --scope user --transport http minerva https://YOUR-APP.up.railway.app/mcp

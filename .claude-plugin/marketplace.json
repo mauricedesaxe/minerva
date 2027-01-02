@@ -1,0 +1,43 @@
+{
+  "name": "minerva",
+  "owner": {
+    "name": "mauricedesaxe",
+    "url": "https://github.com/mauricedesaxe"
+  },
+  "metadata": {
+    "description": "Self-hosted Minerva MCP plugins and shared agent skill for Claude Code (hosted OAuth 2.1 and local SQLite).",
+    "version": "0.7.6"
+  },
+  "plugins": [
+    {
+      "name": "minerva",
+      "source": "./plugins/minerva",
+      "description": "Connect Claude Code to your hosted Minerva library over Streamable HTTP MCP with OAuth 2.1 sign-in and the Minerva agent skill.",
+      "version": "0.7.6",
+      "author": {
+        "name": "mauricedesaxe",
+        "url": "https://github.com/mauricedesaxe"
+      },
+      "homepage": "https://github.com/mauricedesaxe/minerva",
+      "repository": "https://github.com/mauricedesaxe/minerva",
+      "license": "LicenseRef-MITNC-1.0",
+      "keywords": ["memory", "notes", "mcp", "minerva", "knowledge"],
+      "category": "productivity"
+    },
+    {
+      "name": "minerva-local",
+      "source": "./plugins/minerva-local",
+      "description": "Run a private local SQLite Minerva library over stdio MCP via uvx with zero account setup and the Minerva agent skill.",
+      "version": "0.7.6",
+      "author": {
+        "name": "mauricedesaxe",
+        "url": "https://github.com/mauricedesaxe"
+      },
+      "homepage": "https://github.com/mauricedesaxe/minerva",
+      "repository": "https://github.com/mauricedesaxe/minerva",
+      "license": "LicenseRef-MITNC-1.0",
+      "keywords": ["memory", "notes", "mcp", "minerva", "sqlite", "local"],
+      "category": "productivity"
+    }
+  ]
+}
