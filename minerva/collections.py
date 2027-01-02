@@ -1,6 +1,7 @@
 """What a collection is, and the library's own one: notes."""
 
 import json
+import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
@@ -15,7 +16,8 @@ from minerva.metadata import (
     note_model,
     note_tags,
 )
-from minerva.store_records import RecordInput
+from minerva.record_domain import RecordFailure, RecordInput, workspace_problem
+from minerva.workspaces import SHARED
 
 NOTE = "note"
 
@@ -96,3 +98,126 @@ def _field_rules(fields: NoteFields) -> Iterator[str]:
     if fields.projects is not None:
         names = ", ".join(f"`{name}`" for name in fields.projects)
         yield f"`data.project` and a `project:` tag name one of {names}."
+
+
+def validate_put(
+    value: RecordInput,
+    *,
+    collections: Sequence[Collection],
+    request_key: str,
+    expected_version: int | None = None,
+    workspace: str | None = None,
+) -> Result[tuple[RecordInput, str], RecordFailure]:
+    """Pure-Python collection validation and shaping for a record save; returns `(shaped, workspace)`."""
+    definition = _collection_definition(collections, value.collection)
+    if isinstance(definition, RecordFailure):
+        return Failure(definition)
+    place = _admitted_workspace(
+        definition, value, expected_version=expected_version, workspace=workspace
+    )
+    if isinstance(place, RecordFailure):
+        return Failure(place)
+    if not request_key:
+        return Failure(RecordFailure(code="invalid_request", message="A request key is required."))
+    shaped = _shaped_record(definition, value)
+    if isinstance(shaped, RecordFailure):
+        return Failure(shaped)
+    return Success((shaped, place))
+
+
+def validate_delete(
+    collection: str,
+    *,
+    collections: Sequence[Collection],
+    request_key: str,
+    expected_version: int | None = None,
+    workspace: str | None = None,
+) -> Result[str, RecordFailure]:
+    """Pure-Python collection validation for a record delete; returns the resolved workspace."""
+    definition = _collection_definition(collections, collection)
+    if isinstance(definition, RecordFailure):
+        return Failure(definition)
+    if definition.guarded and expected_version is None:
+        return Failure(
+            RecordFailure(
+                code="guarded", message="This collection needs the version the delete replaces."
+            )
+        )
+    place = _resolved_workspace(definition, workspace)
+    if isinstance(place, RecordFailure):
+        return Failure(place)
+    if not request_key:
+        return Failure(RecordFailure(code="invalid_request", message="A request key is required."))
+    return Success(place)
+
+
+def _collection_definition(
+    collections: Sequence[Collection], name: str
+) -> Collection | RecordFailure:
+    definition = next((item for item in collections if item.name == name), None)
+    if definition is None:
+        return RecordFailure(code="unknown_collection", message=f"There is no collection {name!r}.")
+    return definition
+
+
+def _admitted_workspace(
+    definition: Collection,
+    value: RecordInput,
+    *,
+    expected_version: int | None,
+    workspace: str | None,
+) -> str | RecordFailure:
+    if re.fullmatch(definition.key_pattern, value.key) is None:
+        return RecordFailure(
+            code="invalid_key", message=f"The key does not match {definition.key_pattern}"
+        )
+    if definition.guarded and expected_version is None:
+        return RecordFailure(
+            code="guarded", message="This collection needs the version the write replaces."
+        )
+    place = _resolved_workspace(definition, workspace)
+    if isinstance(place, RecordFailure):
+        return place
+    refused = workspace_problem(place)
+    return place if refused is None else refused
+
+
+def _shaped_record(definition: Collection, value: RecordInput) -> RecordInput | RecordFailure:
+    parsed = definition.validate(value.data)
+    if isinstance(parsed, Failure):
+        return RecordFailure(code="invalid_data", message=parsed.failure())
+    data = parsed.unwrap()
+    if definition.key_fits is not None and not definition.key_fits(value, data):
+        return RecordFailure(
+            code="invalid_key", message="The key does not match the record's identity."
+        )
+    reason = None if definition.refuse_tags is None else definition.refuse_tags(value.tags, data)
+    if reason is not None:
+        return RecordFailure(code="refused", message=reason)
+    text = (
+        Success(value.text) if definition.write_text is None else definition.write_text(value, data)
+    )
+    if isinstance(text, Failure):
+        return RecordFailure(code="refused", message=text.failure())
+    tags = _derived_tags(definition, value, data=data)
+    return value.model_copy(update={"data": data, "tags": tags, "text": text.unwrap()})
+
+
+def _resolved_workspace(definition: Collection, workspace: str | None) -> str | RecordFailure:
+    if workspace is not None:
+        return workspace
+    if definition.needs_workspace:
+        return RecordFailure(
+            code="workspace_required", message="This collection needs the workspace named."
+        )
+    return SHARED
+
+
+def _derived_tags(
+    definition: Collection, value: RecordInput, *, data: dict[str, JsonValue]
+) -> tuple[str, ...]:
+    if definition.derive_tags is None:
+        return value.tags
+    owned, derived = definition.derive_tags(value, data)
+    kept = [tag for tag in value.tags if not tag.startswith(owned)]
+    return tuple(sorted({*kept, *derived}))

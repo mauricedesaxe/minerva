@@ -10,18 +10,20 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from decimal import ROUND_CEILING, Decimal
+from decimal import Decimal
 from typing import ClassVar
 
 import requests
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from minerva.caller_domain import NANO as _NANO
+from minerva.caller_domain import Reserved as Reserved
+from minerva.caller_domain import to_nano as _nano
 from minerva.gemini import EMBEDDING_TOKEN_LIMIT, EMBEDDING_USD_PER_MILLION_TOKENS
 from minerva.http_failure import unsent
 from minerva.http_provider import ProviderPost, ProviderResponse
 from minerva.serving.server_file import ServerFile
 
-_NANO = Decimal(1_000_000_000)
 _SPEND = """
 INSERT INTO spending (day, nano_usd) VALUES (?, ?)
 ON CONFLICT (day) DO UPDATE SET nano_usd = nano_usd + excluded.nano_usd
@@ -35,12 +37,6 @@ class DailyLimitReached(Exception):
 
 class ServerStopping(Exception):
     pass
-
-
-@dataclass(frozen=True)
-class Reserved:
-    day: str
-    usd: Decimal
 
 
 @dataclass(frozen=True)
@@ -75,10 +71,6 @@ class DailyBudget:
 
     def _today(self) -> str:
         return self.now().astimezone(UTC).date().isoformat()
-
-
-def _nano(usd: Decimal) -> int:
-    return int((usd * _NANO).to_integral_value(ROUND_CEILING))
 
 
 class _Sent(BaseModel):

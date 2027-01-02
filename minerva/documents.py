@@ -10,6 +10,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import NewType
 
+from minerva.word_tokens import record_content
+
 DocId = NewType("DocId", str)
 """`<source prefix>:<the source's own id>`, for example `record:17`."""
 ROW_ID_LIMIT = 64
@@ -41,7 +43,7 @@ class SearchDocument:
     @property
     def content(self) -> str:
         """The text that is embedded and searched by keyword."""
-        return f"{self.title}\n\n{self.text}" if self.title else self.text
+        return record_content(self.title, self.text)
 
     @property
     def content_sha256(self) -> str:

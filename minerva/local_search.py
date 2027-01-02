@@ -6,7 +6,6 @@ a hidden or filtered text never weighs on the order of the others.
 """
 
 import json
-import re
 import sqlite3
 from collections.abc import Iterable, Iterator, Mapping
 from itertools import batched
@@ -22,7 +21,7 @@ from minerva.git_files import CheckoutUnavailable
 from minerva.git_index import GitPointer
 from minerva.git_search import GitFileKey, IndexState
 from minerva.git_words import GitMatches, GitSection, match_git
-from minerva.ranking import TERM, Corpus, bm25, fuse, without_filler
+from minerva.ranking import Corpus, bm25, fuse
 from minerva.search import (
     Answer,
     Catalog,
@@ -38,9 +37,9 @@ from minerva.search import (
     without_repeats,
 )
 from minerva.store_records_models import Record, RecordTag
-from minerva.word_index import ask_notes, occurrences, tokens
+from minerva.word_index import ask_notes, occurrences
+from minerva.word_tokens import query_phrases
 
-_POSSESSIVE = re.compile(r"['\u2019]s$", re.IGNORECASE)
 _NOTHING_WAITS = Waiting(0, ())
 _IDS_PER_STATEMENT = 500
 
@@ -85,7 +84,7 @@ def search_local(
     refused = refusal(session, catalog, filters=wanted.filters)
     if refused is not None:
         return Failure(refused)
-    phrases = _phrases(text)
+    phrases = query_phrases(text)
     notes = ask_notes(
         session,
         catalog.searchable,
@@ -124,15 +123,6 @@ def search_local(
             },
         )
     )
-
-
-def _phrases(query: str) -> _Phrases:
-    """The query's words as the index holds them. One such as "O'Brien" is two words side by side,
-    and "visitor's" loses its ending, or it would match only text that holds the "s" too."""
-    asked = dict.fromkeys(
-        _POSSESSIVE.sub("", term) for term in TERM.findall(without_filler(query) or query)
-    )
-    return [phrase for phrase in tokens(list(asked)) if phrase]
 
 
 def _matching(
