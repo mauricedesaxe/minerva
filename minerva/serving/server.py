@@ -144,6 +144,7 @@ def create_server(
         data_dir,
         clones=clones,
         indexing=None if target is None else Indexing(target, budget),
+        budget=budget,
         fetch_seconds=allowed.fetch_minutes * 60,
     )
     tools = Tools(library, data_dir, clones, budget, namespace, target, background)
@@ -271,6 +272,40 @@ def _add_tools(server: FastMCP[None], tools: Tools) -> None:
         annotations=reads,
         description="Whether search by meaning is on, how many records wait for it, what was "
         + "spent today, and how fresh each Git project is.",
+    )
+    _ = server.tool(
+        tools.ingest_save,
+        name="ingest_save",
+        annotations=saves,
+        description="Save an external source document (raw Markdown first, immediately searchable "
+        + "by word) and optionally enqueue a Route B (`pending_mcp`) or Route A (`pending_api`) "
+        + "AI enrichment job.",
+    )
+    _ = server.tool(
+        tools.ingest_pending,
+        name="ingest_pending",
+        annotations=reads,
+        description="List pending or expired-lease ingestion enrichment jobs waiting to be claimed.",
+    )
+    _ = server.tool(
+        tools.ingest_claim,
+        name="ingest_claim",
+        annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False},
+        description="Acquire a time-bounded lease (default 5 minutes) on a pending Route B "
+        + "ingestion job and read its source document.",
+    )
+    _ = server.tool(
+        tools.ingest_submit,
+        name="ingest_submit",
+        annotations=saves,
+        description="Submit AI summary, takeaways or extracted text for a leased Route B job "
+        + "with record_version and idempotent request_key checks.",
+    )
+    _ = server.tool(
+        tools.ingest_status,
+        name="ingest_status",
+        annotations=reads,
+        description="Show ingestion job counts by state, recent jobs and today's API spending.",
     )
 
 

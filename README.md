@@ -130,6 +130,8 @@ A `local` search never uses that index, so everything it finds is `current`.
 | `backup run` | Copies the store to S3 storage until you stop it. On macOS, `backup install` does it in the background. |
 | `backup status` | Names the last upload, and fails when it is late or new saves are not copied. |
 | `backup restore` | Rebuilds the store or, with `--target`, another file. [More below](#back-it-up). |
+| `ingest status` | Shows ingestion job counts by state, recent jobs and today's API spend. |
+| `ingest process` | Processes pending ingestion jobs via `--subscription codex\|gemini\|claude` (Route B, $0 API spend) or `--route a` (DailyBudget-capped API). |
 
 ### Three ways to search
 
@@ -174,6 +176,10 @@ The command reads its settings from environment variables. Each part needs only 
 | `MINERVA_PUBLIC_URL` | Public HTTPS URL for OAuth 2.1 sign-in (on Railway, `RAILWAY_PUBLIC_DOMAIN` sets this automatically). |
 | `MINERVA_OAUTH_PASSWORD` | Sign-in password for OAuth 2.1 browser sign-in (at least 12 characters). |
 | `MINERVA_OAUTH_OWNER` | Caller name recorded in `saved_by` for OAuth password sign-ins (`owner` by default). |
+| `MINERVA_INGEST_MODEL` | Model used by Route A ingestion enrichment (`gemini-3.5-flash-lite` by default). |
+| `MINERVA_INGEST_API_URL` | Optional OpenAI-compatible base URL for Route A ingestion enrichment. |
+| `MINERVA_INGEST_API_KEY` | API key for Route A when using `MINERVA_INGEST_API_URL` (falls back to `GEMINI_API_KEY` for Gemini). |
+| `MINERVA_INGEST_INPUT_USD_PER_M`, `MINERVA_INGEST_OUTPUT_USD_PER_M` | Required per-million token USD prices when Route A uses a non-default model or OpenAI-compatible endpoint. |
 
 A second store on one computer needs a backup folder of its own and, on macOS, a label of its own.
 

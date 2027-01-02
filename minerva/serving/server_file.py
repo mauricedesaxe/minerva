@@ -1,8 +1,9 @@
-"""The server's own file, beside the store: who may call, what was spent today, and when each Git
-clone was last fetched.
+"""The server's own file, beside the store: who may call, what was spent today, when each Git
+clone was last fetched, OAuth state, sealed connector credentials, and the ingestion job queue.
 
-It is never part of the store. A backup of the notes leaves it out, so restoring old notes cannot
-bring back a token that was removed since. A lost file costs new tokens for everyone, no notes.
+It is never part of the store. A backup or portable export of the notes leaves it out, so
+restoring old notes cannot bring back a removed token or leak sealed connector credentials. A lost
+file costs new tokens, reconnected external sources, and pending ingestion job state, no notes.
 """
 
 import fcntl

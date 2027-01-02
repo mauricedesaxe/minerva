@@ -17,8 +17,11 @@ from returns.result import Failure
 from sqlalchemy.exc import DBAPIError
 
 from minerva.answering import answer, problems
+from minerva.captures import Provenance
 from minerva.filters import SearchFilters
 from minerva.git_files import open_checkout
+from minerva.ingest_service import ingest_claim, ingest_save, ingest_submit
+from minerva.ingest_store import DEFAULT_LEASE_SECONDS, IngestQueue, Route
 from minerva.library import Library
 from minerva.namespace import Namespaces
 from minerva.runs import embed_query, pending_count
@@ -28,6 +31,7 @@ from minerva.serving.background import Background
 from minerva.serving.clones import Clones
 from minerva.serving.save_queue import SaveQueue
 from minerva.serving.spending import DailyBudget, DailyLimitReached, PaidPost
+from minerva.sources import SourceDocument, SourceEnrichment
 from minerva.store_errors import StoreUnavailable
 from minerva.store_records import (
     LOCAL,
@@ -420,6 +424,156 @@ class Tools:
                 "fetch_failed_at": fetched[project.name].failed_at,
             }
         return found
+
+    async def ingest_save(
+        self,
+        *,
+        workspace: Workspace,
+        title: str,
+        data: dict[str, JsonValue],
+        request_key: RequestKey,
+        route: Route = "b",
+        enqueue: bool = True,
+        expected_version: Annotated[
+            int | None,
+            Field(ge=0, description="The version this replaces, or 0 for a new record."),
+        ] = None,
+        tags: Annotated[
+            list[Tag] | None, Field(description="Labels to list and search by.")
+        ] = None,
+        url: str | None = None,
+        author: Annotated[
+            str | None, Field(description="Who wrote the content, not who saves it.")
+        ] = None,
+        occurred_at: AwareDatetime | None = None,
+        own: bool = False,
+    ) -> dict[str, JsonValue]:
+        with _call() as caller:
+            try:
+                document = SourceDocument.model_validate(data, strict=False)
+            except ValidationError as error:
+                raise ToolError(f"invalid_source: {problems(error)}") from error
+
+            def save() -> dict[str, JsonValue]:
+                with self.library.session(self.data_dir) as session:
+                    saved = ingest_save(
+                        session,
+                        library=self.library,
+                        queue=IngestQueue(self.budget.file),
+                        workspace=workspace,
+                        title=title,
+                        document=document,
+                        request_key=request_key,
+                        route=route,
+                        enqueue=enqueue,
+                        expected_version=expected_version,
+                        tags=tuple(tags or ()),
+                        url=url,
+                        author=author,
+                        occurred_at=occurred_at,
+                        own=own,
+                        caller=caller,
+                    )
+                if isinstance(saved, Failure):
+                    raise ToolError(f"{saved.failure().code}: {saved.failure().message}")
+                return saved.unwrap()
+
+            result = await self.queue.run(save)
+        self.background.woken.set()
+        return result
+
+    def ingest_pending(
+        self,
+        *,
+        route: Route = "b",
+        workspace: Workspace | None = None,
+        limit: Annotated[int, Field(ge=1, le=200)] = 50,
+    ) -> dict[str, object]:
+        with _call():
+            jobs = IngestQueue(self.budget.file).list_pending(
+                route=route, workspace=workspace, limit=limit
+            )
+            return {"jobs": [job.model_dump(mode="json") for job in jobs]}
+
+    async def ingest_claim(
+        self,
+        *,
+        job_id: Annotated[str, Field(min_length=1, max_length=100)],
+        lease_seconds: Annotated[int, Field(ge=1, le=3600)] = DEFAULT_LEASE_SECONDS,
+    ) -> dict[str, JsonValue]:
+        with _call() as caller:
+
+            def claim() -> dict[str, JsonValue]:
+                with self.library.session(self.data_dir) as session:
+                    claimed = ingest_claim(
+                        session,
+                        IngestQueue(self.budget.file),
+                        job_id=job_id,
+                        holder=caller,
+                        lease_seconds=lease_seconds,
+                        expected_route="b",
+                    )
+                if isinstance(claimed, Failure):
+                    raise ToolError(f"{claimed.failure().code}: {claimed.failure().message}")
+                return claimed.unwrap()
+
+            return await self.queue.run(claim)
+
+    async def ingest_submit(
+        self,
+        *,
+        job_id: Annotated[str, Field(min_length=1, max_length=100)],
+        record_version: Annotated[int, Field(ge=1)],
+        model: Annotated[str, Field(min_length=1, max_length=100)],
+        request_key: RequestKey,
+        summary: str | None = None,
+        takeaways: list[str] | None = None,
+        extracted_text: str | None = None,
+    ) -> dict[str, JsonValue]:
+        with _call() as caller:
+            try:
+                enrichment = SourceEnrichment(
+                    summary=summary,
+                    takeaways=tuple(takeaways or ()),
+                    extracted_text=extracted_text,
+                )
+                provenance = Provenance(model=model, route="b")
+            except ValidationError as error:
+                raise ToolError(f"invalid_enrichment: {problems(error)}") from error
+
+            def submit() -> dict[str, JsonValue]:
+                with self.library.session(self.data_dir) as session:
+                    done = ingest_submit(
+                        session,
+                        library=self.library,
+                        queue=IngestQueue(self.budget.file),
+                        job_id=job_id,
+                        holder=caller,
+                        record_version=record_version,
+                        enrichment=enrichment,
+                        provenance=provenance,
+                        request_key=request_key,
+                    )
+                if isinstance(done, Failure):
+                    raise ToolError(f"{done.failure().code}: {done.failure().message}")
+                return done.unwrap()
+
+            result = await self.queue.run(submit)
+        self.background.woken.set()
+        return result
+
+    def ingest_status(
+        self,
+        *,
+        workspace: Workspace | None = None,
+    ) -> dict[str, object]:
+        with _call():
+            summary = IngestQueue(self.budget.file).status(workspace=workspace)
+            return {
+                **summary,
+                "spent_today_usd": f"{self.budget.spent():f}",
+                "daily_limit_usd": f"{self.budget.limit:f}",
+            }
 
 
 def _without_text(record: dict[str, JsonValue]) -> dict[str, JsonValue]:

@@ -77,6 +77,7 @@ def parser() -> argparse.ArgumentParser:
     _add_serve(verb("serve", "share the store over MCP with other computers, people and agents"))
     _add_access(verbs.add_parser("access", help="say who may call the server"))
     _add_note(verbs.add_parser("note", help="move a record to another workspace"))
+    _add_ingest(verbs.add_parser("ingest", help="manage source ingestion jobs and processing"))
     return command
 
 
@@ -187,3 +188,37 @@ def _add_backup(parser: argparse.ArgumentParser) -> None:
 def _add_days(parser: argparse.ArgumentParser) -> None:
     _ = parser.add_argument("--since", help="from this day on, as 2026-01-31")
     _ = parser.add_argument("--until", help="up to the day before this one")
+
+
+def _add_ingest(parser: argparse.ArgumentParser) -> None:
+    operations = parser.add_subparsers(metavar="operation", required=True)
+
+    def operation(name: str, about: str) -> argparse.ArgumentParser:
+        added = operations.add_parser(name, help=about, argument_default=argparse.SUPPRESS)
+        added.set_defaults(command=f"ingest {name}")
+        return added
+
+    status = operation("status", "show ingestion job counts, recent jobs and API spend")
+    _ = status.add_argument("--workspace", help="only jobs in this workspace")
+
+    proc = operation(
+        "process",
+        "process pending ingestion jobs via a subscription CLI (Route B) or API (Route A)",
+    )
+    _ = proc.add_argument(
+        "--subscription",
+        choices=("codex", "gemini", "claude"),
+        help="Route B subscription CLI to use at $0 API LLM spend (never a local model)",
+    )
+    _ = proc.add_argument(
+        "--route",
+        choices=("a", "b"),
+        help="processing route: `a` for metered API or `b` for subscription CLI",
+    )
+    _ = proc.add_argument("--workspace", help="only jobs in this workspace")
+    _ = proc.add_argument("--limit", help="maximum number of jobs to process in one run")
+    _ = proc.add_argument(
+        "--max-usd-per-day", help="daily API spending cap in USD for Route A; 1.00 by default"
+    )
+    _ = proc.add_argument("--model", help="override the Route A model name")
+    _ = proc.add_argument("--api-url", help="override the OpenAI-compatible Route A base URL")

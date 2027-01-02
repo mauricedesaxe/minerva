@@ -3,6 +3,7 @@
 import os
 import sys
 from collections.abc import Mapping
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, ClassVar
 from urllib.parse import urlsplit
@@ -170,6 +171,36 @@ class OAuthSettings(BaseModel):
 def read_oauth_settings() -> Result[OAuthSettings, str]:
     try:
         return Success(OAuthSettings.model_validate(_given()))
+    except ValidationError as error:
+        return Failure("; ".join(f"{item['loc'][0]}: {item['msg']}" for item in error.errors()))
+
+
+class IngestSettings(BaseModel):
+    """Optional Route A API enrichment settings."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        extra="ignore", frozen=True, hide_input_in_errors=True
+    )
+
+    model: _Text = Field(default="gemini-3.5-flash-lite", alias="MINERVA_INGEST_MODEL")
+    api_url: _Endpoint | None = Field(default=None, alias="MINERVA_INGEST_API_URL")
+    api_key: _Key | None = Field(default=None, alias="MINERVA_INGEST_API_KEY", repr=False)
+    gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY", repr=False)
+    input_usd_per_million: Decimal | None = Field(
+        default=None, alias="MINERVA_INGEST_INPUT_USD_PER_M", ge=0
+    )
+    output_usd_per_million: Decimal | None = Field(
+        default=None, alias="MINERVA_INGEST_OUTPUT_USD_PER_M", ge=0
+    )
+
+    @property
+    def effective_api_key(self) -> str | None:
+        return self.api_key if self.api_url is not None else (self.api_key or self.gemini_api_key)
+
+
+def read_ingest_settings() -> Result[IngestSettings, str]:
+    try:
+        return Success(IngestSettings.model_validate(_given()))
     except ValidationError as error:
         return Failure("; ".join(f"{item['loc'][0]}: {item['msg']}" for item in error.errors()))
 

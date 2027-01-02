@@ -38,6 +38,27 @@ CALLS: dict[str, Json] = {
     "versions": {"collection": "note", "key": "idea:mint-tea"},
     "index_status": {},
     "delete": {"collection": "note", "key": "idea:gone", "request_key": "gone"},
+    "ingest_save": {
+        "workspace": "team",
+        "title": "Stolen",
+        "data": {
+            "provider": "notion",
+            "external_id": "stolen-1",
+            "source_revision": "r1",
+            "body_markdown": "stolen",
+        },
+        "request_key": "ingest-stolen",
+    },
+    "ingest_pending": {},
+    "ingest_claim": {"job_id": "job-1"},
+    "ingest_submit": {
+        "job_id": "job-1",
+        "record_version": 1,
+        "model": "claude-sub",
+        "request_key": "sub-stolen",
+        "summary": "stolen",
+    },
+    "ingest_status": {},
 }
 """One call of every tool that would work with a token."""
 
@@ -118,8 +139,17 @@ def test_no_call_without_a_valid_token_reads_or_writes(tmp_path: Path) -> None:
         assert listed[0] == 200
         assert all(f'"name":"{name}"' in listed[1] for name in CALLS)
         assert listed[1].count('"inputSchema"') == len(CALLS)
+        created_job_id: str | None = None
         for name, given in CALLS.items():
-            assert not caller.call(good, name, arguments=given).failed
+            args = dict(given)
+            if name in ("ingest_claim", "ingest_submit") and created_job_id is not None:
+                args["job_id"] = created_job_id
+            called = caller.call(good, name, arguments=args)
+            assert not called.failed
+            if name == "ingest_save":
+                job = called.body.get("job")
+                assert isinstance(job, dict)
+                created_job_id = str(job["job_id"])
         assert _keys(tmp_path) == ["idea:mint-tea", "idea:stolen"]
 
 

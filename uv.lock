@@ -817,6 +817,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "boto3" },
+    { name = "cryptography" },
     { name = "pydantic" },
     { name = "requests" },
     { name = "returns" },
@@ -848,6 +849,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = "==1.20.0" },
     { name = "boto3", specifier = "==1.43.113" },
+    { name = "cryptography", specifier = "==51.0.1" },
     { name = "fastmcp", marker = "extra == 'serve'", specifier = "==4.2.11" },
     { name = "pydantic", specifier = "==2.13.4" },
     { name = "requests", specifier = "==2.32.3" },

@@ -26,7 +26,7 @@ Then give the address and the token to your MCP client. Many read a file like th
 }
 ```
 
-The server has seven tools: `save`, `delete`, `read`, `list`, `search`, `versions` and `index_status`. `GET /health` answers `{"status": "ok"}` without a token, and says nothing else.
+The server has twelve tools: `save`, `delete`, `read`, `list`, `search`, `versions`, `index_status`, `ingest_save`, `ingest_pending`, `ingest_claim`, `ingest_submit` and `ingest_status`. `GET /health` answers `{"status": "ok"}` without a token, and says nothing else.
 
 `save` and `delete` take a `workspace`, `shared` by default unless its collection needs one named, as [captures](captures.md) do. `read`, `versions` and `list` take one to say which workspace to read, and `search` takes a list of `workspaces`. Each result names its record's workspace, and each Git result the workspaces its project names, or none when every search reads it. [Workspaces](../README.md#workspaces) do not limit access yet: every token reaches every workspace.
 
@@ -48,7 +48,7 @@ Who may call is kept in `library.server.sqlite3`, beside the store and outside i
 
 Your keys stay on the server, and callers never see them. With both accounts [set up](../README.md#settings), the server indexes new saves by itself within seconds, and `search` matches meaning unless the caller picks another `mode`. Without them, `search` matches words. With only TurboPuffer set up, `keyword` searches an index that somebody else fills.
 
-`--max-usd-per-day` holds what the server pays Gemini in one day (UTC), for indexing and searches together. It is $1.00 by default. A tenth is kept for searches. Each request is counted just before it is sent, and taken off again if Gemini refuses it. When it is used up, new saves wait for the next day, a search by meaning says so, and searches by word go on. TurboPuffer's charges and your own `index` runs are outside that limit.
+`--max-usd-per-day` holds what the server pays model APIs in one day (UTC), for indexing, semantic searches and Route A ingestion enrichment together. It is $1.00 by default. A tenth is kept for searches. Each request is counted just before it is sent, and taken off again if the API refuses it. When it is used up, new saves wait for the next day, Route A ingestion jobs pause as `over_cap` until budget is available, a search by meaning says so, and searches by word go on. TurboPuffer's charges and your own `index` runs are outside that limit.
 
 ## Git files on a server
 

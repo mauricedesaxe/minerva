@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, Literal, override
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -19,8 +19,17 @@ from minerva import store
 from minerva.answering import answer, problems
 from minerva.backup_input import BackupInput
 from minerva.cli_arguments import parser
-from minerva.environment import Settings, read_backup_settings, read_settings
+from minerva.environment import (
+    IngestSettings,
+    Settings,
+    read_backup_settings,
+    read_ingest_settings,
+    read_settings,
+)
 from minerva.filters import SearchFilters
+from minerva.ingest_route_a import process_route_a_jobs
+from minerva.ingest_route_b import SubscriptionProvider, process_subscription_jobs
+from minerva.ingest_store import IngestQueue
 from minerva.library import Library
 from minerva.namespace import Namespaces
 from minerva.providers import PROVIDERS, Providers, connect
@@ -30,6 +39,8 @@ from minerva.search import MAX_HITS, SearchMode
 from minerva.serving import command as serving
 from minerva.serving.callers import CallerName
 from minerva.serving.options import ServeOptions
+from minerva.serving.server_file import beside
+from minerva.serving.spending import DailyBudget
 from minerva.store_moves import move
 from minerva.store_records import (
     InWorkspaces,
@@ -370,6 +381,72 @@ class AccessRemove(Verb):
         return serving.remove(host.library, host.settings, name=self.name)
 
 
+class IngestStatus(Verb):
+    workspace: Workspace | None = None
+
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        server_file = beside(host.settings.data_dir, host.library.db_file)
+        summary = IngestQueue(server_file).status(workspace=self.workspace)
+        budget = DailyBudget(server_file, Decimal("1.00"))
+        return Success({**summary, "spent_today_usd": f"{budget.spent():f}"})
+
+
+class IngestProcess(Verb):
+    subscription: SubscriptionProvider | None = None
+    route: Literal["a", "b"] | None = None
+    workspace: Workspace | None = None
+    limit: int = Field(default=20, ge=1, le=200)
+    max_usd_per_day: Decimal = Field(default=Decimal("1.00"), ge=0, le=10_000)
+    model: str | None = None
+    api_url: str | None = None
+
+    @override
+    def run(self, host: Host) -> Result[object, str]:
+        server_file = beside(host.settings.data_dir, host.library.db_file)
+        if self.subscription is not None:
+            if self.route == "a":
+                return Failure("pass either --subscription (Route B) or --route a, not both")
+            return Success(
+                process_subscription_jobs(
+                    host.library,
+                    host.settings.data_dir,
+                    server_file=server_file,
+                    provider=self.subscription,
+                    workspace=self.workspace,
+                    limit=self.limit,
+                )
+            )
+        if self.route != "a":
+            return Failure("pass --subscription codex|gemini|claude (Route B) or --route a")
+        parsed = read_ingest_settings()
+        if isinstance(parsed, Failure):
+            return parsed
+        settings = parsed.unwrap()
+        if self.model is not None or self.api_url is not None:
+            merged = settings.model_dump(by_alias=True, exclude_none=True)
+            if self.model is not None:
+                merged["MINERVA_INGEST_MODEL"] = self.model
+            if self.api_url is not None:
+                merged["MINERVA_INGEST_API_URL"] = self.api_url
+            try:
+                settings = IngestSettings.model_validate(merged)
+            except ValidationError as error:
+                return Failure(f"invalid ingest options: {problems(error)}")
+        budget = DailyBudget(server_file, self.max_usd_per_day)
+        return Success(
+            process_route_a_jobs(
+                host.library,
+                host.settings.data_dir,
+                server_file=server_file,
+                budget=budget,
+                settings=settings,
+                workspace=self.workspace,
+                limit=self.limit,
+            )
+        )
+
+
 def _backup(host: Host, *, needs_store: bool) -> _Wired:
     from minerva.backup_cli import command_dependencies
 
@@ -404,6 +481,8 @@ VERBS: dict[str, type[Verb]] = {
     "access list": AccessList,
     "access remove": AccessRemove,
     "note move": NoteMove,
+    "ingest status": IngestStatus,
+    "ingest process": IngestProcess,
 }
 
 

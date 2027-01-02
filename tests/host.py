@@ -14,6 +14,7 @@ from lazar_library.collections import NOTE, Collection
 from lazar_library.library import Library
 from lazar_library.store import DB_FILE, open_session
 from lazar_library.store_schema import Schema
+from minerva.sources import SOURCE
 
 LEGACY_VERSION = 2
 READER = Schema(
@@ -32,7 +33,7 @@ REMINDER = Collection("reminder", r"^[a-z0-9-]+$", "Something to look at again",
 LIBRARY = Library(extra=(REMINDER,))
 SEARCHABLE = LIBRARY.catalog.searchable
 CATALOG = LIBRARY.catalog
-assert {NOTE, "reminder"} == SEARCHABLE
+assert {NOTE, SOURCE, "reminder"} == SEARCHABLE
 
 
 open_reader = partial(open_session, schema=READER)
