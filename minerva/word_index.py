@@ -27,6 +27,9 @@ from sqlalchemy.orm import Session
 from minerva.index import record_document
 from minerva.store import one_moment, primary_code, write_unit_open
 from minerva.store_records_models import Record
+from minerva.word_tokens import FTS5_TOKENIZER
+from minerva.word_tokens import SPARE_DOCS as SPARE_DOCS
+from minerva.word_tokens import tokens as tokens
 
 
 class Layout(NamedTuple):
@@ -39,8 +42,7 @@ class Layout(NamedTuple):
 
 
 WORDS = (
-    "CREATE VIRTUAL TABLE words USING fts5("
-    + "text, content='', tokenize='porter unicode61 remove_diacritics 2')",
+    f"CREATE VIRTUAL TABLE words USING fts5(text, content='', tokenize='{FTS5_TOKENIZER}')",
     "CREATE VIRTUAL TABLE places USING fts5vocab('words', 'instance')",
 )
 """A text is one `doc` in `words`, which keeps where each word stands and not the text. An edit adds
@@ -65,9 +67,6 @@ _NOTES = Layout(
     ),
 )
 
-SPARE_DOCS = 1000
-"""How many docs may be left behind, beyond one for each note, before the index starts over."""
-
 LOCK_WAIT_SECONDS = 5.0
 _BATCH = 500
 
@@ -90,7 +89,6 @@ _DAMAGED = frozenset({"SQLITE_CORRUPT", "SQLITE_NOTADB"})
 _NUMBER = TypeAdapter(tuple[int])
 _NUMBERS = TypeAdapter(list[tuple[int]])
 _COUNTED = TypeAdapter(list[tuple[int, int]])
-_TOKENS = TypeAdapter(list[tuple[int, str]])
 _SIZES = TypeAdapter(list[tuple[int, bytes]])
 
 
@@ -435,17 +433,6 @@ def _varint(data: bytes) -> int:
     for byte in data:
         value = value << 7 | byte & 0x7F
     return value
-
-
-def tokens(texts: Sequence[str]) -> list[tuple[str, ...]]:
-    """What the index calls each word of each text, such as `tea` for "Teas"."""
-    with words_in_memory() as index:
-        _ = add_texts(index, texts, after=0)
-        found: list[list[str]] = [[] for _ in texts]
-        rows = index.execute("SELECT doc, term FROM places ORDER BY doc, offset")
-        for doc, term in _TOKENS.validate_python(rows.fetchall()):
-            found[doc - 1].append(term)
-        return [tuple(terms) for terms in found]
 
 
 def occurrences(index: sqlite3.Connection, phrase: tuple[str, ...]) -> dict[int, int]:

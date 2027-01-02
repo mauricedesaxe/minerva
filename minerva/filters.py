@@ -6,13 +6,17 @@ against the current one with `accepts`, which must agree with `index_filter`. Wo
 again, so a record moved since it was indexed is never found in its old one.
 """
 
+from __future__ import annotations
+
 from collections.abc import Collection as Group
 from dataclasses import dataclass
 from datetime import date
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
-from turbopuffer.types.custom import Filter
+
+if TYPE_CHECKING:
+    from turbopuffer.types.custom import Filter
 
 from minerva.metadata import (
     KIND_TAG,

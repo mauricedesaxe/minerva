@@ -49,6 +49,9 @@ class SchemaObject(NamedTuple):
 UNFINGERPRINTED = "alembic_version"
 """Alembic's own table. Adoption adds it, so it never counts as a schema difference."""
 
+D1_MIGRATIONS_TABLE = "d1_migrations"
+"""Wrangler's D1 migration bookkeeping table. Created when `wrangler d1 migrations apply` runs."""
+
 REPLICATOR_PREFIX = "_litestream_"
 """Litestream creates `_litestream_seq` and `_litestream_lock` in the store it replicates, and in
 every copy restored from it. They are its bookkeeping, not the host's schema."""
@@ -113,7 +116,7 @@ def owned_schema(objects: list[SchemaObject]) -> list[SchemaObject]:
 def _owned(item: SchemaObject) -> bool:
     """Litestream and derived word-index objects are matched on their table (and `_word_` on object
     name too), so indexes, triggers and FTS5 shadow tables on those tables are left out."""
-    if item.name.startswith("sqlite_") or item.name == UNFINGERPRINTED:
+    if item.name.startswith("sqlite_") or item.name in (UNFINGERPRINTED, D1_MIGRATIONS_TABLE):
         return False
     if item.name.startswith(WORD_INDEX_PREFIX):
         return False

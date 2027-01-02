@@ -9,49 +9,18 @@ import hashlib
 import secrets
 import sqlite3
 from datetime import UTC, datetime
-from enum import StrEnum
-from typing import Annotated, ClassVar
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints, TypeAdapter
-from pydantic_core import PydanticCustomError
+from pydantic import TypeAdapter
 from returns.result import Failure, Result, Success
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from minerva.caller_domain import CALLER_PREFIX as _PREFIX
+from minerva.caller_domain import Caller as Caller
+from minerva.caller_domain import CallerKind as CallerKind
+from minerva.caller_domain import CallerName as CallerName
 from minerva.serving.server_file import ServerFile
-from minerva.store_records import LOCAL
 from minerva.store_records_models import StoreRequest
-
-_PREFIX = "lzl_"
-"""Lets a secret scanner recognize a token that was pasted where it does not belong."""
-
-
-class CallerKind(StrEnum):
-    PERSON = "person"
-    AGENT = "agent"
-
-
-def _not_the_computer_itself(name: str) -> str:
-    if name == LOCAL:
-        raise PydanticCustomError("reserved", "this name stands for the store's own computer")
-    return name
-
-
-CallerName = Annotated[
-    str,
-    StringConstraints(pattern=r"^[a-z0-9]+(?:[.-][a-z0-9]+)*$", max_length=60),
-    AfterValidator(_not_the_computer_itself),
-]
-
-
-class Caller(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
-
-    name: str
-    kind: CallerKind
-    added_at: str
-    removed_at: str | None
-
 
 _EVERYONE = "SELECT name, kind, added_at, removed_at FROM callers ORDER BY name"
 _BY_NAME = "SELECT name, kind, added_at, removed_at FROM callers WHERE name = ?"

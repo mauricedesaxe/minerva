@@ -26,8 +26,8 @@ from pydantic import (
     model_validator,
 )
 
+from minerva.record_domain import RecordInput
 from minerva.store_data import StoredData
-from minerva.store_records import RecordInput
 
 
 class GitKind(StrEnum):

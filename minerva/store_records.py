@@ -1,89 +1,57 @@
 """Save, read, list and delete versioned records. A write repeated with its request key is answered
 from its receipt and changes nothing."""
 
-import hashlib
-import json
-from collections.abc import Mapping
-from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Annotated, ClassVar, overload
+from typing import overload
 
-from pydantic import (
-    AwareDatetime,
-    BaseModel,
-    ConfigDict,
-    Field,
-    JsonValue,
-    TypeAdapter,
-    ValidationError,
-)
+from pydantic import JsonValue, TypeAdapter
 from returns.result import Failure, Result, Success
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from minerva.dates import EFFECTIVE_DAY
+from minerva.record_domain import (
+    CANONICAL_JSON as _JSON,
+)
+from minerva.record_domain import (
+    LOCAL as LOCAL,
+)
+from minerva.record_domain import (
+    REFERENCE_KEY as _REFERENCE,
+)
+from minerva.record_domain import (
+    InWorkspaces as InWorkspaces,
+)
+from minerva.record_domain import (
+    ListPosition as ListPosition,
+)
+from minerva.record_domain import (
+    RecordFailure as RecordFailure,
+)
+from minerva.record_domain import (
+    RecordInput as RecordInput,
+)
+from minerva.record_domain import (
+    RecordRef as RecordRef,
+)
+from minerva.record_domain import (
+    content_sha as _content_sha,
+)
+from minerva.record_domain import (
+    next_fields as next_fields,
+)
+from minerva.record_domain import (
+    receipt_digest as receipt_digest,
+)
+from minerva.record_domain import (
+    reference as reference,
+)
+from minerva.record_domain import (
+    workspace_problem as workspace_problem,
+)
 from minerva.store import write
 from minerva.store_records_models import Record, RecordTag, RecordVersion, StoreRequest
-from minerva.workspaces import SHARED, WORKSPACE, WORKSPACE_PATTERN
-
-
-class RecordInput(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-    collection: Annotated[str, Field(min_length=1)]
-    key: Annotated[str, Field(min_length=1)]
-    title: str
-    text: str
-    data: dict[str, JsonValue]
-    tags: tuple[Annotated[str, Field(min_length=1, max_length=200)], ...] = ()
-    url: str | None = None
-    author: str | None = None
-    occurred_at: AwareDatetime | None = None
-    own: bool = False
-
-
-class RecordFailure(BaseModel):
-    code: str
-    message: str
-
-
-class RecordRef(BaseModel):
-    """What a receipt or a saved search keeps in place of a copy of the record."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-    id: int
-    version: int
-    tags: Annotated[list[str] | None, Field(exclude_if=lambda tags: tags is None)] = None
-    """The tags that write saved, only where a host later changed them without a new version."""
-
-
-@dataclass(frozen=True)
-class InWorkspaces:
-    """A key asked for without a workspace that two or more workspaces hold."""
-
-    workspaces: tuple[str, ...]
-
-    @property
-    def failure(self) -> RecordFailure:
-        named = ", ".join(self.workspaces)
-        return RecordFailure(
-            code="ambiguous", message=f"The workspaces {named} each hold this key. Name one."
-        )
-
-
-LOCAL = "local"
-"""The caller of a save made on the store's own computer, by its command or a program."""
-_REFERENCE = "$record"
-
-
-_JSON = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-"""One spelling per value, because hashes of this text decide whether a retried write matches."""
-
-
-def _content_sha(value: RecordInput) -> str:
-    content = f"{value.title}\n\n{value.text}" if value.title else value.text
-    return hashlib.sha256(content.encode()).hexdigest()
+from minerva.workspaces import SHARED
 
 
 def snapshot(session: Session, row: Record) -> dict[str, JsonValue]:
@@ -122,13 +90,6 @@ def _saved_version(saved: RecordVersion, *, workspace: str) -> dict[str, JsonVal
     return {"saved_by": None} | kept | {"workspace": workspace}
 
 
-def receipt_digest(args: Mapping[str, object], *, workspace: str) -> str:
-    """A save to the shared workspace hashes as it did before workspaces, so a retry of a save made
-    then still matches its receipt."""
-    named = dict(args) if workspace == SHARED else {**args, "workspace": workspace}
-    return hashlib.sha256(_JSON.encode(named).encode()).hexdigest()
-
-
 def record_row(session: Session, collection: str, *, key: str, workspace: str) -> Record | None:
     return session.scalar(
         select(Record).where(
@@ -153,18 +114,6 @@ def _found(
     if len(rows) > 1:
         return InWorkspaces(tuple(row.workspace for row in rows))
     return rows[0] if rows else None
-
-
-def workspace_problem(*names: str) -> RecordFailure | None:
-    """Why a name cannot be a workspace, for every write that names one: it becomes part of a
-    TurboPuffer namespace's name, which a later index or search would fail to build."""
-    for name in names:
-        try:
-            _ = WORKSPACE.validate_python(name)
-        except ValidationError:
-            message = f"A workspace name matches {WORKSPACE_PATTERN}, in at most 40 characters."
-            return RecordFailure(code="invalid_workspace", message=message)
-    return None
 
 
 def _replayed(
@@ -317,11 +266,6 @@ def resolve(session: Session, ref: RecordRef) -> dict[str, JsonValue]:
     return found if ref.tags is None else {**found, "tags": [*ref.tags]}
 
 
-def reference(ref: RecordRef) -> dict[str, object]:
-    """How a saved answer names a record, for `hydrate` to fill in when it is read."""
-    return {_REFERENCE: ref.model_dump()}
-
-
 def hydrate(session: Session, value: object) -> object:
     """A saved answer with every `reference` in it replaced by the record it names."""
     if isinstance(value, list):
@@ -377,29 +321,6 @@ def versions(
         numbers.insert(0, row.version)
     page = numbers[:limit]
     return page, page[-1] if len(numbers) > limit else None
-
-
-class ListPosition(str):
-    """Where a page of `list_records` ended: its last key, and the workspace of its last record
-    when the page ended inside that key's records in several workspaces. It is the key itself as
-    a string, as a page's end was before workspaces, so a caller that passes it back as `after`
-    resumes where it ended, and a plain key as `after` starts after every record of that key. The
-    workspace travels beside the key, never inside it, as any string can be a host's key."""
-
-    workspace: str | None
-
-    def __new__(cls, key: str, workspace: str | None = None) -> "ListPosition":
-        position = super().__new__(cls, key)
-        position.workspace = workspace
-        return position
-
-
-def next_fields(following: ListPosition | None) -> dict[str, str | None]:
-    """How the command and the server name where a page ended, for the caller to pass back as
-    `after` and `after_workspace`."""
-    if following is None:
-        return {"next": None, "next_workspace": None}
-    return {"next": str(following), "next_workspace": following.workspace}
 
 
 def list_records(
